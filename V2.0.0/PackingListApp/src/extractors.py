@@ -139,8 +139,9 @@ def shopee_page(page, platform, page_num):
     if abs(page.width - 595) > 8 or abs(page.height - 842) > 8:
         raise PackingError(f'Page {page_num}: unsupported Shopee page size. Download the four-per-page packing list.')
     orders = []
-    for row in range(2):
-        for col in range(2):
+    # Shopee fills the left column top-to-bottom before the right column.
+    for col in range(2):
+        for row in range(2):
             left, top = col * page.width / 2, row * page.height / 2
             p = page.crop((left, top, left + page.width / 2, top + page.height / 2))
             txt = p.extract_text() or ''
