@@ -60,8 +60,8 @@ class LazadaTrackingDocumentTests(unittest.TestCase):
         self.assertEqual(document.tables[0].cell(0, 0).text,
                          'Order Number: LEGACY123\tEmployee:__________________\tNumber __________\tTime __________')
 
-    def test_tracking_header_is_lazada_only(self):
-        for platform in ('TIKTOK', 'SPX', 'FLASH'):
+    def test_tracking_header_is_not_added_to_shopee(self):
+        for platform in ('SPX', 'FLASH'):
             with self.subTest(platform=platform):
                 document = self.build(platform, [Order(platform, 'ORDER123', [Item('A', '1 L', 1)],
                                                        tracking_id='TRACK123')])

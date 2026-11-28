@@ -139,8 +139,9 @@ def shopee_page(page, platform, page_num):
     if abs(page.width - 595) > 8 or abs(page.height - 842) > 8:
         raise PackingError(f'Page {page_num}: unsupported Shopee page size. Download the four-per-page packing list.')
     orders = []
-    for row in range(2):
-        for col in range(2):
+    # Shopee fills the left column top-to-bottom before the right column.
+    for col in range(2):
+        for row in range(2):
             left, top = col * page.width / 2, row * page.height / 2
             p = page.crop((left, top, left + page.width / 2, top + page.height / 2))
             txt = p.extract_text() or ''
@@ -203,9 +204,17 @@ def shopee_page(page, platform, page_num):
     return orders
 
 
+LAZADA_ORDER_NUMBER = r'Order\s+Number\s*[:：]\s*(\d+)'
+LAZADA_COLUMNS = ['item name', 'item sku seller', 'item variation', 'quantity']
+
+
+def lazada_table_header(table):
+    return bool(table) and [clean(cell).lower() for cell in table[0]] == LAZADA_COLUMNS
+
+
 def lazada_page(page, page_num):
     text = page.extract_text() or ''
-    ids = re.findall(r'Order\s+Number\s*[:：]\s*(\d+)', text)
+    ids = re.findall(LAZADA_ORDER_NUMBER, text)
     if len(ids) != 1:
         raise PackingError(f'Page {page_num}: expected one Lazada Order Number.')
     tracking_labels = re.findall(r'Tracking\s+(?:ID|Number|No\.?)[ \t]*[:：][ \t]*([^\r\n]*)', text, re.I)
@@ -214,25 +223,63 @@ def lazada_page(page, page_num):
         if len(tracking_labels) != 1 or not re.fullmatch(r'[A-Z0-9][A-Z0-9-]*', tracking_labels[0].strip(), re.I):
             raise PackingError(f'Order {ids[0]}: the Lazada Tracking ID could not be read safely.')
         tracking_id = tracking_labels[0].strip().upper()
-    matches = []
-    for table in page.extract_tables():
-        if table and len(table[0]) == 4 and [clean(c).lower() for c in table[0]] == [
-            'item name', 'item sku seller', 'item variation', 'quantity']:
-            matches.append(table)
+    matches = [table for table in page.extract_tables() if lazada_table_header(table)]
     if len(matches) != 1 or len(matches[0]) < 2:
         raise PackingError(f'Order {ids[0]}: the Lazada product table was not recognized.')
+    items = lazada_items(matches[0][1:], f'Order {ids[0]}')
+    return Order('LAZADA', ids[0], items, tracking_id=tracking_id)
+
+
+def lazada_items(rows, context):
     items = []
-    for index, row in enumerate(matches[0][1:], 1):
+    for index, row in enumerate(rows, 1):
         if not any(clean(c) for c in row):
             continue
+        if len(row) != 4 or not clean(row[0]):
+            raise PackingError(f'{context}: incomplete Lazada product row {index}.')
         product, seller_sku, variation, qty = row
-        if not clean(product):
-            raise PackingError(f'Order {ids[0]}: missing product name on row {index}.')
-        items.append(Item(clean(product), clean(variation) or '—', positive_integer(qty, f'Order {ids[0]}, row {index}'),
+        items.append(Item(clean(product), clean(variation) or '—', positive_integer(qty, f'{context}, row {index}'),
                           seller_sku=normalize_sku(seller_sku), raw_seller_sku=seller_sku or ''))
     if not items:
-        raise PackingError(f'Order {ids[0]} has no readable products.')
-    return Order('LAZADA', ids[0], items, tracking_id=tracking_id)
+        raise PackingError(f'{context}: no readable Lazada products.')
+    return items
+
+
+def lazada_column_edges(table):
+    cells = table.rows[0].cells
+    if len(cells) != 4 or any(cell is None for cell in cells):
+        return ()
+    return tuple(cell[0] for cell in cells) + (cells[-1][2],)
+
+
+def lazada_continuation(previous_page, page, page_num, order, previous_table=None):
+    """A split shipment continues in the same columns at the top of the next page."""
+    error = PackingError(f'Page {page_num}: the Lazada order heading or a matching continuation table could not be verified.')
+    candidates = [table for table in page.find_tables() if lazada_column_edges(table)]
+    if len(candidates) != 1:
+        raise error
+    table = candidates[0]
+    if previous_table is None:
+        headings = [table for table in previous_page.find_tables() if lazada_table_header(table.extract())]
+        if len(headings) != 1:
+            raise error
+        previous_table = headings[0]
+    edges = lazada_column_edges(previous_table)
+    left, top, right, bottom = table.bbox
+    first_row_height = table.rows[0].bbox[3] - top
+    if not edges or top > 12 or previous_page.height - previous_table.bbox[3] > 30 + first_row_height:
+        raise error
+    if any(abs(old - new) > 1 for old, new in zip(edges, lazada_column_edges(table))):
+        raise error
+    # A heading, unrelated text, or another table must not be assigned to this shipment.
+    outside = page.filter(lambda c: c.get('object_type') == 'char' and not (
+        left <= (c['x0'] + c['x1']) / 2 < right and top <= (c['top'] + c['bottom']) / 2 < bottom))
+    if clean(outside.extract_text()):
+        raise error
+    rows = table.extract()
+    order.items.extend(lazada_items(rows[1:] if lazada_table_header(rows) else rows,
+                                    f'Page {page_num}, order {order.order_id}'))
+    return table
 
 
 def tiktok_page(page, page_num):
@@ -240,6 +287,7 @@ def tiktok_page(page, page_num):
     ids = re.findall(r'Order\s+ID\s*[:：]\s*(\d+)', text)
     if len(ids) != 2 or ids[0] != ids[1]:
         raise PackingError(f'Page {page_num}: incomplete or unfamiliar TikTok order label.')
+    tracking_id = tiktok_tracking(text, ids[0])
     totals = re.findall(r'Qty\s+Total\s*[:：]\s*(\d+)', text)
     words = page.extract_words(x_tolerance=1, y_tolerance=2)
     product_headers = [w for w in words if w['text'] == 'Product']
@@ -275,10 +323,22 @@ def tiktok_page(page, page_num):
         items.append(Item(product, ', '.join(v for v in (sku, seller) if v) or '—', qty,
                           seller_sku=normalize_sku(seller), raw_seller_sku=raw_seller,
                           platform_sku=sku))
-    order = Order('TIKTOK', ids[0], items)
+    order = Order('TIKTOK', ids[0], items, tracking_id=tracking_id)
     if order.pieces != int(totals[0]):
         raise PackingError(f'Order {ids[0]}: extracted quantities disagree with the printed total.')
     return order
+
+
+def tiktok_tracking(text, order_id):
+    """Retain printed tracking evidence without changing historical order keys."""
+    label = r'^[ \t]*Tracking[ \t]+(?:number|ID|No\b\.?)'
+    labels = re.findall(label, text, re.I | re.M)
+    if not labels:
+        return ''  # Older packing lists may not provide tracking.
+    values = re.findall(label + r'[ \t]*[:\uff1a][ \t]*([^\r\n]*)', text, re.I | re.M)
+    if len(labels) != 1 or len(values) != 1 or not re.fullmatch(r'[A-Z0-9][A-Z0-9-]*', values[0].strip(), re.I):
+        raise PackingError(f'Order {order_id}: the TikTok Tracking Number could not be read safely.')
+    return values[0].strip().upper()
 
 
 def combine_shopee_parts(parts):
@@ -342,11 +402,18 @@ def parse_pdf(path: str | Path, carrier: str | None = None, allow_unassigned=Fal
                     raise PackingError('Choose SPX or FLASH for this Shopee PDF, or include one courier label in its filename or folder path for Auto.')
             else:
                 raise UnsupportedPdf('PDF layout not recognized. Use an original Shopee, Lazada or TikTok packing list.')
+            previous_page = continuation_table = None
             for n, page in enumerate(pdf.pages, 1):
                 if platform in ('SPX', 'FLASH', 'SHOPEE'):
                     orders.extend(shopee_page(page, platform, n))
                 elif platform == 'LAZADA':
-                    orders.append(lazada_page(page, n))
+                    text = page.extract_text() or ''
+                    if orders and not re.search(LAZADA_ORDER_NUMBER, text):
+                        continuation_table = lazada_continuation(previous_page, page, n, orders[-1], continuation_table)
+                    else:
+                        orders.append(lazada_page(page, n))
+                        continuation_table = None
+                    previous_page = page
                 else:
                     orders.append(tiktok_page(page, n))
     except PackingError as exc:

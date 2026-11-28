@@ -22,22 +22,22 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 ManifestDPIAware true
-VIProductVersion "2.0.0.0"
+VIProductVersion "2.0.5.0"
 VIAddVersionKey "ProductName" "Packing List Manager"
-VIAddVersionKey "ProductVersion" "2.0.0"
-VIAddVersionKey "FileVersion" "2.0.0"
+VIAddVersionKey "ProductVersion" "2.0.5"
+VIAddVersionKey "FileVersion" "2.0.5"
 VIAddVersionKey "FileDescription" "Packing List Manager Setup"
 VIAddVersionKey "LegalCopyright" "Packing List Manager"
 ShowInstDetails show
 ShowUninstDetails show
-BrandingText "Packing List Manager 2.0.0"
+BrandingText "Packing List Manager 2.0.5"
 Var NoIntegration
 Var Parameters
 
 !define MUI_ICON "${APPDIR}\Packing List Manager.ico"
 !define MUI_UNICON "${APPDIR}\Packing List Manager.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Packing List Manager 2.0.0"
+!define MUI_WELCOMEPAGE_TITLE "Packing List Manager 2.0.5"
 !define MUI_WELCOMEPAGE_TEXT "This will install or reinstall Packing List Manager in Program Files for all users.$\r$\n$\r$\nPython is included. Microsoft Word desktop is required for packing PDFs. Microsoft Excel desktop is needed for live Excel editing.$\r$\n$\r$\nSaved names and settings are kept in each user's Local AppData folder. Existing data and packing documents will be preserved. Close the app before reinstalling."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -119,7 +119,7 @@ Section "Packing List Manager" MainSection
     !insertmacro ClearOldAdminFlag HKCU
     WriteRegStr HKLM "Software\PackingListManagerV2" "InstallDir" "$INSTDIR"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackingListManagerV2" "DisplayName" "Packing List Manager"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackingListManagerV2" "DisplayVersion" "2.0.0"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackingListManagerV2" "DisplayVersion" "2.0.5"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackingListManagerV2" "InstallLocation" "$INSTDIR"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackingListManagerV2" "DisplayIcon" "$INSTDIR\Packing List Manager.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PackingListManagerV2" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

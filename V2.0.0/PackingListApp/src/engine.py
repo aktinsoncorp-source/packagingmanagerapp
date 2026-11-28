@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +23,7 @@ from documents import build_document, verify_word
 from lazada_history import (legacy_key, output_key, output_keys, upgrade_tracking_links,
                             unresolved_keys, prior_orders, source_keys, key_label)
 
-VERSION = '2.0.0'
+VERSION = '2.0.5'
 INTERNAL = '.PackingData'
 HISTORY = INTERNAL + '/Processing_History.json'
 LOG = INTERNAL + '/Processed_Files.txt'
@@ -356,11 +356,16 @@ def completed_outputs(folder, history):
             sources.append({'path': source['path'], 'orders': included,
                             'pieces': sum(i['pieces'] for order in included for i in order['items'])})
         match = re.search(r'_(\d+)\.(?:docx|pdf)$', name, re.I)
+        replacements = [record['filename'] for record in output.get('replacement_records', [])
+                        if history['outputs'].get(record['filename'], {}).get('record_id') == record['record_id']
+                        and safe_child(folder / '000 Output', record['filename']).is_file()]
         result.append({'filename': name, 'group': output['group'], 'sequence': int(match[1]) if match else 0,
                        'status': output['status'], 'exists': True, 'created': output.get('created', ''),
                        'order_count': len({legacy_key(key) for key in output['orders']}), 'shipments': len(output['orders']),
                        'pieces': sum(i['pieces'] for o in snapshots.values() for i in o['items']),
-                       'included_sources': sources, 'record_id': output['record_id']})
+                       'included_sources': sources, 'record_id': output['record_id'],
+                       'replacements': replacements,
+                       'superseded_orders': [key_label(key) for key in output.get('superseded_orders', [])]})
     platform_order = {'SPX': 0, 'FLASH': 1, 'LAZADA_TIKTOK': 2, 'LAZADA': 3}
     return sorted(result, key=lambda o: (platform_order.get(o['group'], 4), o['sequence'], o['filename']))
 
@@ -555,6 +560,43 @@ def preferred_order_sources(batches, registry=None, priorities=None):
     return preferred
 
 
+def changed_shopee_courier(saved, current):
+    previous = saved.get('platform')
+    return previous in ('SPX', 'FLASH') and current.platform in ('SPX', 'FLASH') and previous != current.platform
+
+
+def revised_order_fields(saved, current, registry=None):
+    previous = saved.get('order', {})
+    changes = []
+    if saved['fingerprint'] != current.fingerprint():
+        changes.append('Product, variation, or quantity')
+    if conflicting_order_skus([previous, current], registry):
+        changes.append('Seller SKU')
+    if changed_shopee_courier(previous, current):
+        changes.append('Courier')
+    if previous.get('tracking_id') and previous['tracking_id'] != current.tracking_id:
+        changes.append('Tracking number')
+    if 'buyer_comment' in previous and clean(previous['buyer_comment']) != clean(current.buyer_comment):
+        changes.append('Buyer comment')
+
+    def prices(items):
+        groups = defaultdict(Counter)
+        for row in items:
+            price = (row.get('unit_price'), row.get('total_price'))
+            if any(value is not None for value in price):
+                key = (clean(row['product']), clean(row['variation']), row['pieces'])
+                groups[key][price] += 1
+        return groups
+
+    # An older checklist may have no price columns. Compare witnessed prices
+    # for matching product lines instead of assigning prices to those records.
+    old_prices = prices(previous.get('items', []))
+    new_prices = prices([asdict(item) for item in current.items]) if old_prices else {}
+    if any(old_prices[key] != new_prices[key] for key in old_prices.keys() & new_prices.keys()):
+        changes.append('Unit or total price')
+    return changes
+
+
 def scan_internal(folder, registry=None):
     batches, errors, modes = {}, {}, {}
     choices = load_couriers(folder)
@@ -613,11 +655,11 @@ def scan_internal(folder, registry=None):
         unit_label = 'shipments' if len({o.order_id for o in batch.orders}) != len(batch.orders) else 'orders'
         source = history['sources'].get(key)
         tracking_review = any(o.tracking_id and legacy_key(o.key) in unresolved_tracking for o in batch.orders)
-        sku_changes = {o.key for o in batch.orders if o.key in prior and
-                       conflicting_order_skus([prior[o.key].get('order', {}), o], registry)}
-        changed_orders = [o for o in batch.orders if o.key in prior and
-                          (prior[o.key]['fingerprint'] != o.fingerprint() or o.key in sku_changes)]
-        uncovered = [o for o in batch.orders if (not available.get((o.key, o.fingerprint())) or o.key in sku_changes)
+        courier_changes = {o.key for o in batch.orders if o.key in prior and
+                           changed_shopee_courier(prior[o.key].get('order', {}), o)}
+        changed_orders = [o for o in batch.orders if o.key in prior and revised_order_fields(prior[o.key], o, registry)]
+        changed_keys = {o.key for o in changed_orders}
+        uncovered = [o for o in batch.orders if (not available.get((o.key, o.fingerprint())) or o.key in changed_keys)
                      and not prior.get(o.key, {}).get('removed_from_source_in')]
         fresh = [o for o in uncovered if o.key not in seen]
         old_outputs = sorted(name for name, output in history['outputs'].items()
@@ -642,6 +684,8 @@ def scan_internal(folder, registry=None):
         elif tracking_review or (source and source.get('sha256') != batch.sha256) or (changed_orders and not ignored) or (ignored and changed_orders and missing_outputs):
             status, message = 'REVIEW', ('An earlier Lazada output has no verified Tracking ID. Review its orders and tracking numbers before creating a revision.'
                                          if tracking_review else 'File or order details changed. Review the previous and current versions before continuing.')
+            if courier_changes:
+                message = f'An earlier checklist used a different courier. Review the change to {batch.platform} before continuing.'
             prior_lines = []
             keys = source_keys(history, key) | {o.key for o in changed_orders}
             if tracking_review:
@@ -689,6 +733,7 @@ def scan_internal(folder, registry=None):
 
 
 def scan(folder, catalog_path=None):
+    from reconciliation import reconcile
     from sku_registry import load_registry
     registry = load_registry(catalog_path) if catalog_path is not None else None
     out = folder / '000 Output'
@@ -714,12 +759,86 @@ def scan(folder, catalog_path=None):
     scan_catalog = {'rows': [row for row in catalog['rows'] if row['id'] in scan_id_set]}
     return {'ok': True, 'entries': entries, 'folder': str(folder), 'output_folder': str(out),
             'outputs': completed_outputs(folder, history), 'version': VERSION,
+            'reconciliation': reconcile(folder, entries, batches, history, registry),
             'name_attention': catalog_attention(catalog, source_issues), 'name_source_issues': source_issues,
             'name_scan_attention': catalog_attention(scan_catalog, source_issues), 'name_scan_ids': scan_ids}
 
 
-def repeat_warning(selected, batches, history, output_format):
-    selected_keys = {o.key for s in selected for o in batches[s['path'].replace('\\', '/')].orders}
+def order_review_state(history, keys):
+    """Stable, relevant history for a review or repeat confirmation token."""
+    related_keys = keys | {legacy_key(key) for key in keys}
+    prior = prior_orders(history)
+    records = []
+    for filename, output in sorted(history['outputs'].items()):
+        retired = set(output.get('superseded_orders', []))
+        matching = []
+        for key in output['orders']:
+            resolved = output_key(output, key)
+            if resolved in keys or (resolved == key and key in related_keys):
+                matching.append((key, resolved, key in retired))
+        if matching:
+            records.append((filename, output.get('record_id'), matching))
+    return {'prior': {key: prior[key] for key in related_keys if key in prior}, 'records': records}
+
+
+def review_token(entry, batch, history):
+    keys = {order.key for order in batch.orders} | source_keys(history, entry['path'])
+    payload = {'source': {field: entry[field] for field in ('path', 'sha256', 'platform', 'courier')},
+               'source_history': history['sources'].get(entry['path']),
+               'affected_history': order_review_state(history, keys)}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode('utf-8')).hexdigest()
+
+
+def check_review(entry, batch, history, selection):
+    if 'review_token' in selection and selection['review_token'] != review_token(entry, batch, history):
+        raise PackingError('The packing record changed after review. Open the comparison again before continuing.')
+
+
+def revision_preview(folder, selection, catalog_path=None):
+    from sku_registry import load_registry
+    registry = load_registry(catalog_path) if catalog_path is not None else None
+    out = folder / '000 Output'
+    with folder_lock(folder) if out.exists() else nullcontext():
+        recover(out)
+        entries, batches, history = scan_internal(folder, registry)
+        key = selection['path'].replace('\\', '/')
+        entry = next((row for row in entries if row['path'] == key), None)
+        if (not entry or key not in batches or entry['sha256'] != selection.get('sha256') or
+                any(selection.get(field, entry[field]) != entry[field] for field in ('platform', 'courier'))):
+            raise PackingError('The selected PDF or its courier changed. Scan again before reviewing.')
+        if entry['status'] not in ('READY', 'MISSING', 'DONE', 'REVIEW', 'DUPLICATE'):
+            raise PackingError(entry['message'])
+        prior = prior_orders(history)
+        unresolved = unresolved_keys(history)
+        orders = []
+        for order in batches[key].orders:
+            saved = prior.get(order.key)
+            unmatched_legacy = not saved and order.tracking_id and legacy_key(order.key) in unresolved
+            if unmatched_legacy:
+                saved = prior.get(legacy_key(order.key))
+            changes = revised_order_fields(saved, order, registry) if saved else []
+            if unmatched_legacy:
+                changes.append('Earlier tracking link needs review')
+            status = ('changed' if changes else 'unchanged') if saved or unmatched_legacy else 'added'
+            orders.append({'key': order.key, 'label': key_label(order.key), 'status': status,
+                           'changes': changes, 'previous_output': saved['output'] if saved else '',
+                           'before': saved['order'] if saved else None, 'after': asdict(order)})
+        current_keys = {order['key'] for order in orders}
+        for removed in sorted(source_keys(history, key) - current_keys):
+            saved = prior.get(removed)
+            if saved is None or saved.get('removed_from_source_in'):
+                continue
+            orders.append({'key': removed, 'label': key_label(removed), 'status': 'removed',
+                           'changes': ['Removed from current PDF'], 'previous_output': saved['output'],
+                           'before': saved['order'], 'after': None})
+        return {'ok': True, 'path': key, 'requires_revision': entry['requires_revision'], 'orders': orders,
+                'review_token': review_token(entry, batches[key], history),
+                'suggested_order_keys': [row['key'] for row in orders if row['status'] in ('added', 'changed')]}
+
+
+def repeat_warning(selected, batches, history, output_format, selected_keys=None):
+    if selected_keys is None:
+        selected_keys = {o.key for s in selected for o in batches[s['path'].replace('\\', '/')].orders}
     recorded = set(prior_orders(history))
     for path in history['sources']:
         recorded.update(source_keys(history, path))
@@ -733,7 +852,8 @@ def repeat_warning(selected, batches, history, output_format):
     overlapping = sorted(k for k in selected_keys if occurrences[k] > 1)
     repeated = sorted(set(previous) | set(overlapping))
     payload = {'selected': selected, 'repeated': repeated, 'previous': previous,
-               'overlapping': overlapping, 'format': output_format}
+               'overlapping': overlapping, 'format': output_format,
+               'affected_history': order_review_state(history, selected_keys)}
     token = hashlib.sha256(json.dumps(payload, sort_keys=True).encode('utf-8')).hexdigest()
     return {'ok': True, 'confirmation_required': True, 'repeat_count': len(repeated),
             'previously_generated': len(previous), 'overlapping_orders': len(overlapping),
@@ -757,11 +877,9 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
         entry_map = {e['path']: e for e in entries}
         chosen, seen = [], set()
         modes, skipped = {}, {}
-        selected_batches = {s['path'].replace('\\', '/'): batches[s['path'].replace('\\', '/')]
-                            for s in selected if s['path'].replace('\\', '/') in batches}
+        selected_batches, targeted = {}, set()
         priorities = {s['path'].replace('\\', '/'): int(bool(s.get('revision'))) for s in selected}
-        preferred = preferred_order_sources(selected_batches, registry, priorities)
-        for selection in sorted(selected, key=lambda s: not bool(s.get('revision'))):
+        for selection in selected:
             key = selection['path'].replace('\\','/')
             entry = entry_map.get(key)
             if not entry or selection.get('sha256') != entry['sha256']:
@@ -774,6 +892,26 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
             if entry['status'] not in ('READY','MISSING','DONE','REVIEW','DUPLICATE'):
                 raise PackingError(f'{key} is not ready to generate: {entry["message"]}')
             batch = batches[key]
+            check_review(entry, batch, history, selection)
+            if key in selected_batches:
+                raise PackingError(f'{key}: select the source PDF only once.')
+            if 'order_keys' in selection:
+                order_keys = selection['order_keys']
+                if (not isinstance(order_keys, list) or not order_keys or
+                        any(not isinstance(order_key, str) for order_key in order_keys) or
+                        len(order_keys) != len(set(order_keys))):
+                    raise PackingError(f'{key}: choose the individual orders to print again.')
+                selected_keys = set(order_keys)
+                orders = [order for order in batch.orders if order.key in selected_keys]
+                if len(orders) != len(selected_keys):
+                    raise PackingError(f'{key}: the selected orders changed. Scan again before generating.')
+                batch = replace(batch, orders=orders)
+                targeted.add(key)
+            selected_batches[key] = batch
+        preferred = preferred_order_sources(selected_batches, registry, priorities)
+        for selection in sorted(selected, key=lambda s: not bool(s.get('revision'))):
+            key = selection['path'].replace('\\', '/')
+            batch = selected_batches[key]
             orders = []
             skipped[key] = []
             for o in batch.orders:
@@ -784,10 +922,10 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
                     seen.add(o.key)
             if orders:
                 chosen.append((key, replace(batch, orders=orders)))
-                modes[key] = 'revision' if revision else 'standard'
+                modes[key] = 'revision' if priorities[key] else 'standard'
         if not chosen:
             raise PackingError('No readable orders remain in the selected PDFs.')
-        warning = repeat_warning(selected, batches, history, output_format)
+        warning = repeat_warning(selected, batches, history, output_format, selected_keys=seen)
         if warning['repeat_count'] and repeat_confirmation != warning['repeat_token']:
             return warning
         skipped_existing = set()
@@ -797,8 +935,8 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
             for key, batch in chosen:
                 remaining = []
                 for order in batch.orders:
-                    saved = prior.get(order.key, {}).get('order', {})
-                    if available.get((order.key, order.fingerprint())) and not conflicting_order_skus([saved, order], registry):
+                    saved = prior.get(order.key)
+                    if available.get((order.key, order.fingerprint())) and (not saved or not revised_order_fields(saved, order, registry)):
                         skipped_existing.add(order.key)
                     else:
                         remaining.append(order)
@@ -825,11 +963,13 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
                 filename = next_output_filename(out, group, folder.name, reserved, output_format)
                 reserved.add(filename)
                 dest = stage / filename
-                selected_batches = apply_names([batch for _, batch in values], catalog, registry=registry) if catalog_path is not None else [batch for _, batch in values]
+                display_batches = [batch for _, batch in values]
+                if catalog_path is not None:
+                    display_batches = apply_names(display_batches, catalog, registry=registry)
                 build_dest = dest.with_suffix('.docx')
-                build_document(selected_batches, group, folder.name, build_dest, revision=(mode=='revision'))
+                build_document(display_batches, group, folder.name, build_dest, revision=(mode=='revision'))
                 plans.append({'filename': filename, 'group': group, 'mode': mode, 'values': values, 'dest': dest,
-                              'display_batches': selected_batches, 'build_dest': build_dest})
+                              'display_batches': display_batches, 'build_dest': build_dest})
             paths = [p['build_dest'] for p in plans]
             verification = verifier(paths, export_pdf=True) if output_format == 'pdf' else verifier(paths)
             page_counts = {Path(v['path']).with_suffix('.' + output_format).name: v['pages'] for v in verification}
@@ -856,6 +996,7 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
             if history.get('legacy'):
                 lines.append('Earlier PDF-to-document associations retained from the processing log and available documents; source fingerprints saved in Processing_History.json.')
                 new_history['legacy'] = False
+            linked_in_run = set()
             for plan in plans:
                 name, mode, values = plan['filename'], plan['mode'], plan['values']
                 record_id = uuid.uuid4().hex
@@ -869,20 +1010,23 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
                 keys = [o.key for _, b in values for o in b.orders]
                 replaced = defaultdict(set)
                 removed = set()
-                def record_replacements(order_key):
+                def record_replacements(order_key, is_targeted=False):
                     for old_name, old in new_history['outputs'].items():
                         for old_key in old['orders']:
+                            if old_key in old.get('superseded_orders', []):
+                                continue
                             resolved = output_key(old, old_key)
-                            unresolved_match = (mode == 'revision' and old_key == resolved
+                            unresolved_match = (mode == 'revision' and not is_targeted and old_key == resolved
                                                 and old_key == legacy_key(order_key))
                             if (resolved == order_key or unresolved_match) and (mode == 'revision' or
-                                    (plan['group'] == 'LAZADA_TIKTOK' and old['group'] == 'LAZADA')):
+                                    is_targeted or (plan['group'] == 'LAZADA_TIKTOK' and old['group'] == 'LAZADA')):
                                 replaced[old_name].add(old_key)
                 for key, batch in values:
-                    if mode == 'revision':
+                    if mode == 'revision' and key not in targeted:
                         previous_keys = source_keys(history, key)
-                        removed.update(previous_keys - {o.key for o in batches[key].orders})
-                        for removed_key in previous_keys - {o.key for o in batches[key].orders}:
+                        absent = previous_keys - {o.key for o in batches[key].orders}
+                        removed.update(absent)
+                        for removed_key in absent:
                             record_replacements(removed_key)
                             if removed_key not in new_history['orders'] and removed_key in prior:
                                 new_history['orders'][removed_key] = copy.deepcopy(prior[removed_key])
@@ -890,14 +1034,9 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
                                 previous_order = new_history['orders'][removed_key]
                                 previous_order['removed_from_source_in'] = name
                     for o in batch.orders:
-                        record_replacements(o.key)
+                        record_replacements(o.key, is_targeted=key in targeted)
                         new_history['orders'][o.key] = {'fingerprint': o.fingerprint(), 'order': asdict(o), 'output': name,
                                                       'output_record_id': record_id, 'source': key}
-                    original = batches[key]
-                    new_history['sources'][key] = {'sha256': original.sha256, 'platform': original.platform,
-                                                  'order_keys': [o.key for o in original.orders],
-                                                  'outputs': sorted(set(history['sources'].get(key, {}).get('outputs', [])) | {name}),
-                                                  'note': 'Completed revision' if mode=='revision' else 'Process again', 'created': when}
                 for old_name, replaced_keys in replaced.items():
                     old = new_history['outputs'].get(old_name)
                     if old:
@@ -905,17 +1044,19 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
                         old['superseded_orders'] = sorted(all_replaced)
                         old['status'] = 'superseded' if set(old['orders']) <= all_replaced else 'partially superseded'
                         old.setdefault('replacements', []).append(name)
+                        old.setdefault('replacement_records', []).append({'filename': name, 'record_id': record_id})
                         lines.append(f'{old_name}: {old["status"]}; replacement {name}; affected orders ' + ', '.join(key_label(k) for k in sorted(replaced_keys)))
                 fingerprints = {o.key: o.fingerprint() for _, b in values for o in b.orders}
                 sources = []
                 for selection in selected:
                     key = selection['path'].replace('\\','/')
-                    batch = batches[key]
+                    batch = selected_batches[key]
                     if batch.group != plan['group'] or bool(selection.get('revision')) != (mode == 'revision'):
                         continue
                     linked_keys = [o.key for o in batch.orders if fingerprints.get(o.key) == o.fingerprint()]
                     if linked_keys:
                         sources.append({'path': key, 'sha256': batch.sha256, 'order_keys': linked_keys})
+                        linked_in_run.add(key)
                 new_history['outputs'][name] = {'group': plan['group'], 'orders': keys, 'mode': mode, 'created': when,
                                                'status': 'active', 'format': output_format, 'pages': page_counts.get(name), 'removed_orders': sorted(removed),
                                                'order_fingerprints': fingerprints, 'sources': sources, 'record_id': record_id,
@@ -939,11 +1080,20 @@ def generate(folder, selected, verifier=verify_word, catalog_path=None, output_f
                 files.append({'target': name, 'stage': plan['dest'].relative_to(out).as_posix(), 'sha256': file_hash(plan['dest'])})
             for selection in selected:
                 key = selection['path'].replace('\\','/')
+                if key in targeted and key not in linked_in_run:
+                    continue
                 batch = batches[key]
+                original_keys = [o.key for o in batch.orders]
+                previous = history['sources'].get(key, {})
+                # An individual-order reprint cannot approve orders missing
+                # from the revised PDF. Keep that full-file review pending.
+                if key in targeted and source_keys(history, key) - set(original_keys):
+                    new_history['sources'][key] = {**previous, 'ignored_changes': False}
+                    continue
                 linked_outputs = [name for name, output in new_history['outputs'].items()
                                   if any(s['path'] == key for s in output.get('sources', []))]
                 new_history['sources'][key] = {'sha256': batch.sha256, 'platform': batch.platform,
-                                              'order_keys': [o.key for o in batch.orders], 'outputs': linked_outputs,
+                                              'order_keys': original_keys, 'outputs': linked_outputs,
                                               'note': 'Process again', 'created': when}
             for key, source in new_history['sources'].items():
                 source['outputs'] = [name for name, output in new_history['outputs'].items()
@@ -976,6 +1126,7 @@ def acknowledge(folder, selection, catalog_path=None):
         if not entry or not entry.get('requires_revision') or entry['sha256'] != selection.get('sha256'):
             raise PackingError('This file changed after review. Scan again.')
         batch = batches[key]
+        check_review(entry, batch, history, selection)
         history['sources'][key] = {'sha256': batch.sha256, 'platform': batch.platform,
                                   'order_keys': [o.key for o in batch.orders], 'outputs': entry['outputs'],
                                   'ignored_changes': True,
@@ -1040,8 +1191,12 @@ def handle(request):
     if action == 'names_export': return export_excel(Path(request['path']), {'rows': request['rows']} if 'rows' in request else load_catalog(catalog_path))
     if action == 'names_import': return import_excel(Path(request['path']), request['rows'], request.get('sku_choices'))
     folder = dated_folder(request['folder'])
+    if action in ('dispatch_read', 'dispatch_update'):
+        from dispatch import handle as dispatch_handle
+        return dispatch_handle(folder, request, catalog_path=catalog_path)
     if action == 'courier': return set_courier(folder, request['selected'], request['carrier'])
     if action == 'scan': return scan(folder, catalog_path)
+    if action == 'revision_preview': return revision_preview(folder, request['selected'], catalog_path)
     if action == 'sales_export':
         from sales import export_sales
         return export_sales(folder, catalog_path)

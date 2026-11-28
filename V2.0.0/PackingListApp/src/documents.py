@@ -132,7 +132,7 @@ def set_order_header(paragraph, platform, order_id, tracking_id=''):
     label = 'Order Number' if platform == 'LAZADA' else 'Order ID'
     fields = [f'{label}: {order_id}', '\tEmployee:__________________',
               '\tNumber __________', '\tTime __________']
-    if platform == 'LAZADA' and tracking_id:
+    if platform in ('LAZADA', 'TIKTOK') and tracking_id:
         fields.append(f'\nTracking Number: {tracking_id}')
     for index, text in enumerate(fields):
         run = paragraph.add_run(text)
@@ -296,7 +296,7 @@ def build_document(batches: list[Batch], group: str, date: str, destination: Pat
             raise PackingError(f'Document verification failed for buyer comment on order {order.order_id}.')
         header = table.cell(0, 0).text
         expected_header = f"{'Order Number' if order.platform == 'LAZADA' else 'Order ID'}: {order.order_id}\tEmployee:__________________\tNumber __________\tTime __________"
-        if order.platform == 'LAZADA' and order.tracking_id:
+        if order.platform in ('LAZADA', 'TIKTOK') and order.tracking_id:
             expected_header += f'\nTracking Number: {order.tracking_id}'
         if rows != expected or header != expected_header:
             raise PackingError(f'Document verification failed for order {order.order_id}.')

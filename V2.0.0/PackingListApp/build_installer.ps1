@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $release = [IO.Path]::GetFullPath($ReleasePath)
 $output = [IO.Path]::GetFullPath($OutputFolder)
-$setup = Join-Path $output 'Packing List Manager Setup 2.0.0.exe'
+$setup = Join-Path $output 'Packing List Manager Setup 2.0.5.exe'
 $removal = Join-Path $output 'uninstall-files.nsh'
 if (Test-Path -LiteralPath $setup) { throw 'The installer already exists. Choose a fresh output folder.' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null

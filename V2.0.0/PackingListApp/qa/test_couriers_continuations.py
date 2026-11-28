@@ -32,6 +32,34 @@ class ContinuationTests(unittest.TestCase):
     def test_more_than_two_sections_and_interleaved_orders_preserve_items(self):
         orders=combine_shopee_parts([self.part(1,2),self.part(1,1,'B'),self.part(3,4),self.part(5,6)])
         self.assertEqual(len(orders[0].items),6);self.assertEqual(len(orders[1].items),1)
+    def test_two_column_pdf_reads_left_down_then_right_down(self):
+        with tempfile.TemporaryDirectory(dir=APP/'qa') as directory:
+            path=Path(directory)/'packing.pdf'
+            c=canvas.Canvas(str(path),pagesize=(595,842))
+            c.setFont('Helvetica',5)
+            for col,row,order,first,last in [(0,0,'A',1,1),(0,1,'B',1,7),(1,0,'B',8,15),(1,1,'C',1,1)]:
+                left,top=col*595/2,row*842/2
+                def draw(x,y,text):c.drawString(left+x,842-top-y,text)
+                if first==1:
+                    draw(5,10,'Packing List')
+                    draw(5,20,f'Order ID: {order} package 1')
+                for x,label in [(5,'#'),(14,'Parent'),(45,'Product Name'),(150,'SKU'),(190,'Variation'),(230,'Qty'),(250,'Unit'),(275,'Total')]:
+                    draw(x,35,label)
+                for index,number in enumerate(range(first,last+1)):
+                    y=55+index*20
+                    for x,value in [(5,str(number)),(45,f'Product {order}{number}'),(150,f'SKU{order}{number}'),(190,'30mL'),(230,'1'),(250,'10.00'),(275,'10.00')]:
+                        draw(x,y,value)
+                footer=55+(last-first+1)*20
+                draw(5,footer,f'Order ID: {order} package 1')
+                draw(5,footer+10,"Buyer's Comments:")
+            c.save()
+            for carrier in ('SPX','FLASH'):
+                with self.subTest(carrier=carrier):
+                    batch=parse_pdf(path,carrier=carrier)
+                    self.assertEqual([o.order_id for o in batch.orders],['A','B','C'])
+                    self.assertEqual(batch.pieces,17)
+                    self.assertEqual([i.product for i in batch.orders[1].items],[f'Product B{i}' for i in range(1,16)])
+                    self.assertTrue(all(i.unit_price==i.total_price=='10.00' for o in batch.orders for i in o.items))
     def test_reported_pdf_continuation(self):
         path=Path(os.environ.get('PACKING_CONTINUATION_PDF',r'C:\Users\Admin\Desktop\ONLINE SHOPS\20260928\SPX\PACKING LIST 1.pdf'))
         if not path.exists():self.skipTest('Private continuation PDF not restored')

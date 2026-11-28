@@ -6,8 +6,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Packing List Manager")]
 [assembly: System.Reflection.AssemblyProduct("Packing List Manager")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.5.0")]
 
 // Keep the application in Python, using its own unmodified CPython/Tk runtime.
 static class PackingListLauncher {

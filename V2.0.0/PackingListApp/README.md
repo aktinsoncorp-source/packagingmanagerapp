@@ -1,4 +1,4 @@
-# Packing List Manager — Python source, V2.0.0
+# Packing List Manager — Python source, V2.0.5
 
 Start with `../Start Packing List Manager.cmd`, or `python src/app.py`. V2 uses Python/Tkinter for its desktop interface and retains the local Python engine.
 
@@ -38,4 +38,4 @@ The approved V2 branch is merged into `main`. Keep the source runnable and prese
 
 `qa/verify_installer.py SETUP_EXE PACKAGE_DIR --source SPLIT_LAZADA_PDF` tests installation, packaged UI, real Office output, reinstall and uninstall using an isolated QA folder; run the verification elevated for the administrator installer. `/NOINTEGRATION` suppresses shortcuts/registration and keeps data local to this isolated test. The normal installer creates all-user Windows shortcuts and an Apps & Features uninstall entry. Installed applications use `%LOCALAPPDATA%\Packing List Manager` for editable data and startup logs, seeding from an existing V2 installation before V1 or bundled defaults. Portable/source copies retain local data. Microsoft Word remains required for PDF export and Excel for live definition editing.
 
-Keep work local. The verified release Git bundle belongs in `Git/v2.0.0`. Release binaries and private catalogs stay outside Git; uploads require authorization.
+Keep work local. The verified release Git bundle belongs in `Git/v2.0.5`. Release binaries and private catalogs stay outside Git; uploads require authorization.

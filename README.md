@@ -2,12 +2,11 @@
 
 Offline Windows application for creating A4 packing lists and per-document
 product picking summaries from Shopee SPX/FLASH, Lazada and TikTok PDFs.
-Current release: **2.0.0**, in [V2.0.0](V2.0.0/README.md), approved for `main`.
+Current release: **2.0.5**. [Download the Windows installer](https://github.com/aktinsoncorp-source/packagingmanagerapp/releases/tag/v2.0.5).
 V2 uses SKU-based definitions and the Station Board Python desktop interface.
-Its local `V2.0.0/Release` folder contains a Windows installer and portable ZIP
-with a private Python runtime. Setup defaults to `C:\Program Files\Packing List Manager`
-and supports reinstalling over an existing copy. Earlier V1 sources remain preserved;
-the previous Program Files installation was backed up under `Backups` before upgrade.
+Setup defaults to `C:\Program Files\Packing List Manager` and supports upgrading
+an existing copy. The application includes its own Python runtime.
+See the [V2 guide](V2.0.0/README.md) for details.
 
 Version 1.5 adds **Define Name**: an editable catalog of original product and
 variation pairs with independent alternative fields. Matching final names and
