@@ -271,7 +271,7 @@ class ProductsTkTests(unittest.TestCase):
         self.assertIn("dirtyselected", self.dialog.tree.item("partial", "tags"))
         self.assertIn("! *", self.dialog.tree.item("partial", "text"))
 
-    def test_attention_only_includes_missing_pdf_sku_for_a_complete_saved_definition(self):
+    def test_pdf_only_caution_keeps_the_saved_definition_locked_and_viewable(self):
         call = self.dialog.call_engine
         self.dialog._destroy()
         issue = {"id": "rose", "reasons": ["missing_sku"], "sources": [
@@ -279,18 +279,18 @@ class ProductsTkTests(unittest.TestCase):
         self.dialog = ProductsDialog(self.root, {"rows": [product(), product("complete-other")]}, call,
                                      attention_only=True, source_issues=[issue])
         self.root.update()
-        self.assertEqual(self.dialog.tree.get_children(), ("rose",))
-        self.assertFalse(self.dialog.edit_locked)
-        self.assertFalse(self.dialog.model.rows["rose"]["locked"])
+        self.assertEqual(self.dialog.tree.get_children(), ())
+        self.assertTrue(self.dialog.edit_locked)
+        self.assertTrue(self.dialog.model.rows["rose"]["locked"])
         self.assertTrue(self.dialog.model.rows["complete-other"]["locked"])
         self.assertIn("SKU missing in PDF", self.dialog._attention_text("rose"))
         self.assertIn(("SHOPEE PDF", "Missing in PDF", "New ecommerce title", "100 ml"), self.dialog._details_for_row(self.dialog.model.rows["rose"]))
-        self.assertIn("Generation stays available", self.dialog.info_var.get())
+        self.assertIn("Caution", self.dialog.info_var.get())
         self.dialog.needs_names.set(False)
         self.dialog._refresh_rows()
         self.root.update()
         self.assertEqual(len(self.dialog.tree.get_children()), 2)
-        self.assertIn("attentionselected", self.dialog.tree.item("rose", "tags"))
+        self.assertFalse(any(tag.startswith("attention") for tag in self.dialog.tree.item("rose", "tags")))
 
     def test_current_pdf_attention_scope_hides_unrelated_catalog_deficiencies(self):
         call = self.dialog.call_engine

@@ -47,8 +47,8 @@ def review_issues(folder, entries, reconciliation, source_issues):
                 continue
             sku_issues.add(signature)
             detail = f'{product}\n{variation}\nOrder {order_id}\nThe seller SKU is missing or unusable in this PDF.'
-            issues.append({'kind': 'missing_sku', 'severity': 'review', 'title': 'Seller SKU needs review',
-                           'detail': detail, 'path': relative,
+            issues.append({'kind': 'missing_sku', 'severity': 'caution', 'title': 'Missing Seller SKU in PDF',
+                'detail': detail, 'path': relative,
                            'order_id': order_id, 'platform': source.get('platform', '')})
     return sorted(issues, key=lambda issue: (issue.get('severity') != 'error', issue.get('path', '')))
 
@@ -72,11 +72,11 @@ def locate_page(document, order_id):
 
 
 class ReviewQueue(tk.Toplevel):
-    def __init__(self, parent, folder, issues, counts, allow_continue=False, on_products=None,
+    def __init__(self, parent, folder, issues, counts, allow_continue=False,
                  on_review=None, review_paths=()):
         super().__init__(parent)
         self.folder, self.issues = Path(folder), issues
-        self.on_products, self.on_review = on_products, on_review
+        self.on_review = on_review
         self.review_paths = set(review_paths)
         self.path = self.document = self.image = None
         self.page_number = 1
@@ -102,7 +102,11 @@ class ReviewQueue(tk.Toplevel):
                       f'{counts.get("waybill_shipments", 0)} waybill shipments')
         if not counts.get('waybill_files'):
             comparison = 'Waybill comparison is available when waybill PDFs are in the dated folder.'
-        ttk.Label(outer, text=f'{len(issues)} issues  ·  {comparison}', style='Muted.TLabel').grid(
+        cautions = sum(issue.get('severity') == 'caution' for issue in issues)
+        summary = f'{len(issues) - cautions} issues'
+        if cautions:
+            summary += f', {cautions} cautions'
+        ttk.Label(outer, text=f'{summary}  ·  {comparison}', style='Muted.TLabel').grid(
             row=1, column=0, sticky='w', pady=(4, 9))
 
         panels = ttk.Panedwindow(outer, orient='horizontal')
@@ -126,6 +130,7 @@ class ReviewQueue(tk.Toplevel):
         tree_scroll.grid(row=0, column=1, sticky='ns')
         self.tree.configure(yscrollcommand=tree_scroll.set)
         self.tree.tag_configure('error', foreground='#903519')
+        self.tree.tag_configure('caution', foreground='#75500B')
         for index, issue in enumerate(self.issues):
             self.tree.insert('', 'end', str(index), values=(issue['title'], issue.get('order_id') or
                              Path(issue.get('path', '')).name), tags=(issue.get('severity', ''),))
@@ -195,16 +200,12 @@ class ReviewQueue(tk.Toplevel):
         self.other.configure(text='Compare PDF', state='normal' if issue.get('related_path') else 'disabled')
         is_sku = issue.get('kind') == 'missing_sku'
         has_row = self.review_paths.intersection((issue.get('path'), issue.get('related_path')))
-        action = self.on_products if is_sku else self.on_review and has_row
-        self.resolve.configure(text='Define Names' if is_sku else 'Go to source row', state='normal' if action else 'disabled')
+        self.resolve.configure(text='Go to source row', state='normal' if self.on_review and has_row and not is_sku else 'disabled')
         self._show_source(issue.get('path'), issue.get('page'), issue.get('order_id'))
 
     def _resolve(self):
         issue = self._current()
-        if issue.get('kind') == 'missing_sku' and self.on_products:
-            self._close()
-            self.on_products()
-        elif self.on_review:
+        if issue.get('kind') != 'missing_sku' and self.on_review:
             self._close()
             self.on_review(issue)
 

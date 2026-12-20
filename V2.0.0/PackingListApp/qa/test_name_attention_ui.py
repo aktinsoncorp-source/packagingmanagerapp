@@ -100,9 +100,36 @@ class NameAttentionTests(unittest.TestCase):
         self.assertIn("attentionselected", dialog.tree.item("sample", "tags"))
         dialog._destroy()
 
+    def test_saving_definition_leaves_a_steady_source_pdf_caution(self):
+        issue = dict(id="sample", reasons=["missing_sku"],
+                     sources=[{"path": "TIKTOK/Packing.pdf"}])
+        report = catalog_attention({"rows": ROWS[:1]}, [issue])
+        self.app._set_name_attention(report)
+        self.assertEqual(self.app.attention_button.cget("text"), "! Review (1)")
+
+        saved = dict(ROWS[0], sku="SLES-1KG", alternative_product="SLES",
+                     alternative_variation="1 KG")
+        completed = catalog_attention({"rows": [saved]}, [issue])
+        self.app._set_name_attention(completed, prompt=True)
+        self.app.update()
+        self.assertEqual(self.app.attention_button.cget("text"), "Caution (1)")
+        self.assertEqual(self.app.attention_button.cget("style"), "Attention.TButton")
+        self.assertIsNone(self.app._attention_timer)
+        self.assertIsNone(self.app._attention_prompt_timer)
+        self.assertEqual(self.prompts(), [])
+        with patch("app.messagebox.showinfo") as caution, patch.object(self.app, "open_products") as products:
+            self.app.attention_button.invoke()
+        self.assertIn("Packing.pdf", caution.call_args.args[1])
+        products.assert_not_called()
+
+        self.app._set_name_attention(catalog_attention({"rows": [saved]}))
+        self.app.update()
+        self.assertFalse(self.app.attention_button.winfo_viewable())
+
     def test_new_reason_prompts_after_earlier_advisory_was_dismissed(self):
         report = copy.deepcopy(REPORT)
         report["items"][0]["reasons"] = ["missing_product_name"]
+        report["items"][0]["definition_reasons"] = ["missing_product_name"]
         self.app._set_name_attention(report)
         self.app._prompt_name_attention()
         self.prompts()[0].destroy()

@@ -444,10 +444,9 @@ def save_catalog(path, rows, revision, merge_groups=(), lock_all=False, unlocked
             for row in validated:
                 row['locked'] = True
         if review_source_issues is not None:
-            from product_attention import catalog_attention
-            review_ids = {item['id'] for item in catalog_attention({'rows': validated}, review_source_issues)['items']}
+            from product_attention import row_attention_reasons
             for row in validated:
-                if row['id'] in review_ids:
+                if row_attention_reasons(row):
                     row['locked'] = False
         if current['rows'] != validated:
             current = {'schema': 3 if any(r.get('sku') for r in validated) else current['schema'], 'revision': revision + 1, 'rows': validated}

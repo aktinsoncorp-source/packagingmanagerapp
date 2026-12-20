@@ -1,7 +1,7 @@
-PACKING LIST MANAGER 2.0.8
+PACKING LIST MANAGER 2.0.9
 
 INSTALL
-Double-click Packing List Manager Setup 2.0.8.exe and follow the setup screens.
+Double-click Packing List Manager Setup 2.0.9.exe and follow the setup screens.
 Setup installs in C:\Program Files\Packing List Manager and requests administrator
 permission. Run setup again to reinstall/update; close the app first. Daily use
 does not need administrator permission. No separate Python installation is needed.
@@ -34,6 +34,10 @@ category, unlock the product row in Define Names, open Edit product, choose
 Category and click Save names. Automatic suggests a category from the product
 name. Unrecognized products appear under Uncategorized. The last yellow row
 counts all pieces for the day.
+
+Review identifies missing fields you can fix in Define Names. If you saved
+the product and its packing PDF still lacks a usable Seller SKU, Caution
+reminds you to scan a fresh PDF. You can keep packing and exporting reports.
 
 For a changed file, use Review changed file to compare earlier and current
 orders. For an already processed PDF, open File details and choose Review or

@@ -66,8 +66,7 @@ def size_key(value: str):
 class ProductsModel:
     """Editable snapshots; all engine metadata survives UI edits and sorting."""
 
-    def __init__(self, catalog: dict, source_issues=None):
-        self.source_issues = copy.deepcopy(source_issues or [])
+    def __init__(self, catalog: dict):
         self.product_sort, self.size_sort = "alternative_product", "alternative_variation"
         self.product_desc, self.size_desc = False, False
         self.selection_order: list[str] = []
@@ -88,9 +87,6 @@ class ProductsModel:
             if opening:
                 row["locked"] = True
             self.rows[row["id"]] = row
-        self._source_review_ids = remap_attention_ids(
-            {"rows": self.source_issues}, {"rows": list(self.rows.values())},
-            [issue["id"] for issue in self.source_issues])
         self.unlocked_ids = self.review_ids()
         for identity in self.unlocked_ids:
             self.rows[identity]["locked"] = False
@@ -99,7 +95,7 @@ class ProductsModel:
 
     def review_ids(self):
         return {identity for identity, row in self.rows.items()
-                if row_attention_reasons(row) or identity in self._source_review_ids}
+                if row_attention_reasons(row)}
 
     @property
     def dirty(self):
@@ -154,7 +150,7 @@ class ProductsModel:
 
     def set_lock(self, identity, locked):
         row = self.rows[identity]
-        if locked and (row_attention_reasons(row) or identity in self._source_review_ids):
+        if locked and row_attention_reasons(row):
             raise ValueError("Products needing review stay unlocked. Define their Product Name and Size and correct any missing SKU first.")
         saved = self.saved.get(identity)
         if locked and saved and saved.get("locked"):
@@ -374,7 +370,7 @@ class ProductsDialog(tk.Toplevel):
     def __init__(self, parent, catalog, call_engine, *, attention_only=False, source_issues=None, on_catalog_changed=None, attention_ids=None):
         super().__init__(parent)
         self.parent, self.call_engine = parent, call_engine
-        self.model = ProductsModel(catalog, source_issues)
+        self.model = ProductsModel(catalog)
         self.attention_only = attention_only
         self.attention_scope_ids = None if attention_ids is None else set(attention_ids)
         self.source_issues = copy.deepcopy(source_issues or [])
@@ -579,7 +575,7 @@ class ProductsDialog(tk.Toplevel):
     def _row_tag(self, identity, number, selected=False):
         if self.model.changed(identity):
             return "dirtyselected" if selected else "dirty"
-        if identity in self.attention_items:
+        if self.attention_items.get(identity, {}).get("definition_reasons"):
             return "attentionselected" if selected else "attention"
         return "selected" if selected else ("odd" if number % 2 == 0 else "")
 
@@ -698,12 +694,18 @@ class ProductsDialog(tk.Toplevel):
         needs_names = self.needs_names.get() if hasattr(self, "needs_names") else False
         attention = catalog_attention({"rows": list(self.model.rows.values())}, self.source_issues)
         self.attention_items = {item["id"]: item for item in attention["items"] if item["id"] in self.model.rows}
-        rows = self.model.sorted_rows(self.search_var.get(), needs_names, self.attention_items)
+        review_ids = self.model.review_ids()
+        rows = self.model.sorted_rows(self.search_var.get(), needs_names)
         if needs_names and self.attention_scope_ids is not None:
             rows = [row for row in rows if row["id"] in self.attention_scope_ids]
         scope = " for these PDFs" if self.attention_scope_ids is not None else " below"
-        self.info_var.set(f"! Define Product Name and Size{scope}. Review rows are automatically unlocked.\nGeneration stays available. Add missing seller SKUs on your ecommerce website."
-                          if needs_names else "SKU keeps your Product Name and Size linked when ecommerce text changes.\n! Amber rows need SKU, Product Name or Size. Blank fields print ecommerce text.")
+        if needs_names:
+            text = (f"! Define Product Name and Size{scope}. Review rows are automatically unlocked.\n"
+                    "A missing Seller SKU in a PDF may still appear as a Caution after you save.")
+        else:
+            text = ("SKU keeps your Product Name and Size linked when ecommerce text changes.\n"
+                    "! Amber rows need SKU, Product Name or Size. Blank fields print ecommerce text.")
+        self.info_var.set(text)
         for number, row in enumerate(rows, 1):
             identity = row["id"]
             details_count = len(self._details_for_row(row))
@@ -713,7 +715,7 @@ class ProductsDialog(tk.Toplevel):
                       f"View details ({details_count})", row.get("original_product", ""), row.get("original_variation", "")]
             changed = self.model.changed(identity)
             tag = self._row_tag(identity, number)
-            marker = (" !" if identity in self.attention_items else "") + (" *" if changed else "")
+            marker = (" !" if identity in review_ids else "") + (" *" if changed else "")
             self.tree.insert("", "end", iid=identity, text=f"  {number}{marker}", image=self.closed_icon if row.get("locked") else self.open_icon, values=values, tags=(tag,) if tag else ())
         self.tree.selection_set([identity for identity in selected if self.tree.exists(identity)])
         self.tree.yview_moveto(yview)
@@ -727,7 +729,7 @@ class ProductsDialog(tk.Toplevel):
         if hasattr(self, "count_var"):
             locked = sum(bool(row.get("locked")) for row in self.model.rows.values())
             text = f"{len(rows):,} / {len(self.model.rows):,} products  ·  {locked:,} locked"
-            attention_count = len(self.attention_items.keys() & self.attention_scope_ids) if needs_names and self.attention_scope_ids is not None else len(self.attention_items)
+            attention_count = len(review_ids & self.attention_scope_ids) if needs_names and self.attention_scope_ids is not None else len(review_ids)
             if attention_count:
                 text += f"  ·  ! {attention_count:,} need attention"
             self.count_var.set(text)
@@ -1131,6 +1133,8 @@ class ProductsDialog(tk.Toplevel):
                 self.model.load(result)
                 self._refresh()
                 self.status_var.set("Names saved. Completed products are locked; review rows stay unlocked." if lock_all else "Names saved. Explicit row unlocks are kept for Excel editing.")
+                if lock_all and any(not item["definition_reasons"] for item in self.attention_items.values()):
+                    self.status_var.set("Names saved. A Seller SKU caution can stay until you scan a fresh PDF.")
                 if self.on_catalog_changed:
                     self.on_catalog_changed(result)
                 if on_saved:

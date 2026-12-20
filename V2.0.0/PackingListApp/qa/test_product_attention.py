@@ -227,6 +227,7 @@ class ProductAttentionWorkflowTests(unittest.TestCase):
         names.save_catalog(self.catalog_path, [definition()], 0)
         scanned = engine.scan(self.folder, self.catalog_path)
         self.assertEqual(scanned['name_attention']['items'][0]['reasons'], ['missing_sku'])
+        self.assertEqual(scanned['name_attention']['items'][0]['definition_reasons'], [])
         self.assertEqual(scanned['entries'][0]['status'], 'READY')
         self.assertEqual(engine.handle({'action': 'names_list', 'catalog_path': str(self.catalog_path)})['name_attention']['count'], 0)
 
@@ -265,8 +266,8 @@ class ProductAttentionWorkflowTests(unittest.TestCase):
             row['original_product'] = 'ECOMMERCE ' + row['id'].upper()
         initial = names.save_catalog(self.catalog_path, rows, 0, lock_all=True)
         issues = [dict(rows[-1], reasons=['missing_sku'], sources=[])]
-        model = ProductsModel(initial, issues)
-        self.assertEqual(model.unlocked_ids, {'blank', 'partial', 'no-sku', 'source'})
+        model = ProductsModel(initial)
+        self.assertEqual(model.unlocked_ids, {'blank', 'partial', 'no-sku'})
 
         def save(lock_all=True):
             result = engine.handle({'action': 'names_save', 'catalog_path': str(self.catalog_path),
@@ -282,13 +283,13 @@ class ProductAttentionWorkflowTests(unittest.TestCase):
         persisted = save()
         self.assertEqual({key: row['locked'] for key, row in persisted.items()},
                          {'complete': True, 'blank': False, 'partial': False,
-                          'no-sku': False, 'source': False})
+                          'no-sku': False, 'source': True})
         model.edit('blank', {'alternative_product': 'AURORA PEARL', 'alternative_variation': '50 ML'})
         persisted = save()
         self.assertTrue(persisted['blank']['locked'])
         self.assertNotIn('blank', {item['id'] for item in catalog_attention(
             {'rows': list(persisted.values())}, issues)['items']})
-        self.assertFalse(persisted['source']['locked'])
+        self.assertTrue(persisted['source']['locked'])
 
         model.set_lock('complete', False)
         persisted = save(lock_all=False)

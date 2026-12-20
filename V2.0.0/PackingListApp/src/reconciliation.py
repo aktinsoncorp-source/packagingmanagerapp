@@ -347,7 +347,7 @@ def reconcile(folder, entries, batches, history, registry=None):
                 if identity or signature in reported_sku:
                     continue
                 reported_sku.add(signature)
-                add('missing_sku', 'review', 'Product has no usable source SKU',
+                add('missing_sku', 'caution', 'Missing Seller SKU in PDF',
                     f'{item.product} | {item.variation} | {item.pieces} pieces', path=path,
                     page=source_page(path, order), order_key=key, order_id=order.order_id, platform=order.platform,
                     product=item.product, variation=item.variation)

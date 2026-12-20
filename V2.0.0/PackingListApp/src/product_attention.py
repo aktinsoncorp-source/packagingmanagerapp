@@ -142,7 +142,8 @@ def catalog_attention(catalog, source_issues=None):
             extras.setdefault(row['id'], []).append(issue)
     items = []
     for row in rows:
-        reasons = set(row_attention_reasons(row))
+        definition_reasons = row_attention_reasons(row)
+        reasons = set(definition_reasons)
         sources = copy.deepcopy(row.get('ecommerce_sources', []))
         for issue in extras.get(row['id'], []):
             # Source reports describe missing seller SKUs. Name/size deficiencies
@@ -156,8 +157,18 @@ def catalog_attention(catalog, source_issues=None):
             items.append({'id': row['id'], 'sku': row.get('sku', ''),
                           'original_product': row['original_product'],
                           'original_variation': row['original_variation'],
+                          'definition_reasons': definition_reasons,
                           'reasons': [reason for reason in REASONS if reason in reasons],
                           'sources': sources})
+    return {'items': items, 'count': len(items),
+            'missing_sku_count': sum('missing_sku' in item['reasons'] for item in items),
+            'missing_name_count': sum(any(reason in item['reasons'] for reason in REASONS[1:]) for item in items)}
+
+
+def definition_attention(report):
+    """Show only what can be fixed in Define Names."""
+    items = [dict(item, reasons=reasons) for item in report.get('items', [])
+             if (reasons := item.get('definition_reasons', item['reasons']))]
     return {'items': items, 'count': len(items),
             'missing_sku_count': sum('missing_sku' in item['reasons'] for item in items),
             'missing_name_count': sum(any(reason in item['reasons'] for reason in REASONS[1:]) for item in items)}

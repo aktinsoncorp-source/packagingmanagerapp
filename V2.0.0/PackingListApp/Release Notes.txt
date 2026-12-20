@@ -1,3 +1,9 @@
+Packing List Manager 2.0.9
+
+A missing Seller SKU in a packing PDF shows a steady Caution reminder when
+the saved definition is complete. Review highlights fields that can be
+corrected in Define Names. Packing and reports remain available.
+
 Packing List Manager 2.0.8
 
 Reports now contains Detailed Report (the Item Sales workbook) and Inventory
