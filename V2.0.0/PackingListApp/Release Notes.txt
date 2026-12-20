@@ -1,4 +1,28 @@
-Packing List Manager 2.0.0
+Packing List Manager 2.0.5
+
+Pre-print review matches packing lists and waybills and opens source PDF pages
+beside flagged orders. Dispatch closeout records packing, handoff, set-aside
+and manually reported evidence status by shipment. Order review shows earlier
+and current details and supports targeted revisions and reprints.
+
+Packing List Manager 2.0.2
+
+Lazada packing lists now include product rows that continue onto the following
+page when the continuation can be verified against the shipment.
+
+Returning to the app restores focus to its open dialog. Opening the shortcut
+again activates the running app. Product-review prompts wait while the app is
+out of focus, and keyboard navigation follows the selected PDF row.
+
+Air Revitalizer and Burner Scent definitions use distinct names, such as
+Asian Bamboo - Air Revitalizer and Asian Bamboo - Burner Scent.
+
+Packing List Manager 2.0.1
+
+TikTok packing headers now include the source Tracking Number below Order ID,
+matching Lazada. Tracking is retained in original/printed audit snapshots and
+item-sales details. Existing order identities and processing coverage are preserved.
+Unreadable tracking labels require review; older PDFs without tracking still work.
 
 Setup now installs/reinstalls in Program Files with administrator approval.
 Daily use keeps writable data in Local AppData\Packing List Manager. Existing
@@ -21,4 +45,4 @@ All-users Windows installer and portable ZIP. Existing product data survives rei
 and uninstall. Microsoft Word desktop remains required for verified PDF export;
 Microsoft Excel desktop is needed for live Excel editing.
 
-Application name, executable filename and version remain Packing List Manager 2.0.0.
+Application and executable names are Packing List Manager.

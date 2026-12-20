@@ -1,4 +1,4 @@
-"""Packing List Manager 2.0.0: an accessible, local Python desktop interface.
+"""Packing List Manager: an accessible, local Python desktop interface.
 
 The UI never changes processing rules. All source checks, price extraction,
 history, deduplication and PDF generation are delegated to the existing engine.
@@ -18,7 +18,8 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 
-VERSION = "2.0.0"
+VERSION = "2.0.5"
+APP_TITLE = f"Packing List Manager {VERSION}"
 _SOURCE_DIR = Path(__file__).resolve().parent
 _PACKAGED = _SOURCE_DIR.name == "Source" and _SOURCE_DIR.parent.name == "App Files"
 from app_paths import default_data_dir
@@ -84,10 +85,40 @@ def _single_instance():
     if ctypes.get_last_error() == 183:
         kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
         kernel.CloseHandle(handle)
-        raise RuntimeError("Packing List Manager 2.0.0 is already open. Use the existing window.")
+        raise RuntimeError(f"{APP_TITLE} is already open. Use the existing window.")
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
     return handle
+
+
+def _activate_existing_window():
+    """Return to the running window when its shortcut is opened again."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
+    user.FindWindowW.restype = wintypes.HWND
+    window = user.FindWindowW("TkTopLevel", APP_TITLE)
+    if not window:
+        return False
+
+    user.IsIconic.argtypes = (wintypes.HWND,)
+    user.ShowWindowAsync.argtypes = (wintypes.HWND, ctypes.c_int)
+    if user.IsIconic(window):
+        user.ShowWindowAsync(window, 9)  # SW_RESTORE
+
+    user.GetLastActivePopup.argtypes = user.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user.GetLastActivePopup.restype = wintypes.HWND
+    popup = user.GetLastActivePopup(window)
+    target = popup if popup and user.IsWindowVisible(popup) else window
+    user.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    if not user.SetForegroundWindow(target):
+        user.FlashWindow.argtypes = (wintypes.HWND, wintypes.BOOL)
+        user.FlashWindow(window, True)
+    return True
 
 
 def configure_styles(root):
@@ -299,7 +330,7 @@ class PackingApp(tk.Tk):
         super().__init__()
         if ui_scale != 1.0:
             self.tk.call("tk", "scaling", float(self.tk.call("tk", "scaling")) * ui_scale)
-        self.title(f"Packing List Manager {VERSION}")
+        self.title(APP_TITLE)
         self.configure(background=BG)
         self.minsize(1050, 680)
         width, height = min(1220, self.winfo_screenwidth()-32), min(850, self.winfo_screenheight()-80)
@@ -324,6 +355,8 @@ class PackingApp(tk.Tk):
         self.busy = False
         self.entries, self.outputs = [], []
         self.checked, self.revisions = set(), set()
+        self.review_tokens = {}
+        self.reconciliation, self.review_items = {}, []
         self.row_entries = {}
         self.buttons = []
         self.name_attention = {"items": [], "count": 0}
@@ -344,6 +377,7 @@ class PackingApp(tk.Tk):
         self._build_ui()
         self._compact = None
         self.bind("<Configure>", self._responsive_layout, add="+")
+        self.bind("<FocusIn>", self._on_window_focus, add="+")
         self._update_paths()
         self._refresh_selection()
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -351,6 +385,25 @@ class PackingApp(tk.Tk):
         self._poll_id = self.after(50, self._poll)
         if auto_scan:
             self.after(100, self.scan)
+
+    def _active_dialog(self):
+        grabbed = self.grab_current()
+        if grabbed is not None:
+            dialog = grabbed.winfo_toplevel()
+            if dialog is not self:
+                return dialog
+        return None
+
+    def _on_window_focus(self, event):
+        if event.widget is self and self._active_dialog() is not None:
+            self.after_idle(self._focus_active_dialog)
+
+    def _focus_active_dialog(self):
+        dialog = self._active_dialog()
+        focus = self.focus_displayof()
+        if dialog is not None and dialog.winfo_viewable() and focus is not None and focus.winfo_toplevel() is self:
+            dialog.lift()
+            dialog.focus_lastfor().focus_set()
 
     @property
     def date_folder(self):
@@ -509,6 +562,8 @@ class PackingApp(tk.Tk):
         self.details_button.grid(row=0, column=1, padx=(0, 8))
         self.review_button = self._button(actions, "Review changed file", self.review)
         self.review_button.grid(row=0, column=2)
+        self.preflight_button = self._button(actions, "Pre-print review", self.open_preflight)
+        self.preflight_button.grid(row=0, column=3, sticky="e", padx=(8, 0))
 
         generate = ttk.Frame(rail, style="Card.TFrame", padding=12)
         generate.grid(row=0, column=0, sticky="ew")
@@ -535,6 +590,8 @@ class PackingApp(tk.Tk):
         self.history_button.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         self.output_button = self._button(saved, "Open Output Folder", self.open_output)
         self.output_button.grid(row=3, column=0, sticky="ew")
+        self.dispatch_button = self._button(saved, "Dispatch closeout", self.open_dispatch)
+        self.dispatch_button.grid(row=4, column=0, sticky="ew", pady=(7, 0))
         footer = ttk.Frame(outer, style="App.TFrame")
         footer.grid(row=3, column=0, sticky="ew", pady=(12, 0))
         footer.columnconfigure(0, weight=1)
@@ -681,19 +738,25 @@ class PackingApp(tk.Tk):
         focus_path = focus["path"] if focus else None
         def done(result):
             self.entries, self.outputs = result.get("entries", []), result.get("outputs", [])
+            self.reconciliation = result.get("reconciliation", {})
+            self.name_source_issues = result.get("name_source_issues", [])
+            self._update_review_queue()
             self.revisions.clear()
+            self.review_tokens.clear()
             self.checked = {row["path"] for row in self.entries if can_select(row) and (
                 row["path"] in previous if previous is not None else row.get("status") in ("READY", "MISSING"))}
             self._populate_files(focus_path)
             self.status_var.set("New orders are checked automatically. Tick Use to include a PDF, or select a row for details." if self.entries else "No supported packing PDFs found. Check the folder and date, or use Add PDFs.")
-            self.name_source_issues = result.get("name_source_issues", [])
             self.name_scan_ids = set(result.get("name_scan_ids", []))
             self._set_name_attention(result.get("name_scan_attention", {"items": [], "count": 0}), prompt=after is None)
             if after:
                 after(result)
         def failed(exc):
             self.entries, self.outputs, self.checked, self.revisions = [], [], set(), set()
+            self.review_tokens.clear()
             self.name_source_issues, self.name_scan_ids = [], set()
+            self.reconciliation = {}
+            self._update_review_queue()
             self._populate_files()
             self._set_name_attention({"items": [], "count": 0})
             self.show_error(exc)
@@ -720,6 +783,7 @@ class PackingApp(tk.Tk):
             self.row_entries[key] = row
             if row["path"] == focus_path:
                 self.tree.selection_set(key)
+                self.tree.focus(key)
                 self.tree.see(key)
         if not self.entries:
             self.empty_label.place(relx=.5, rely=.44, anchor="center")
@@ -727,6 +791,7 @@ class PackingApp(tk.Tk):
             self.empty_label.place_forget()
             if not self.tree.selection():
                 self.tree.selection_set("0")
+                self.tree.focus("0")
         self._refresh_selection()
 
     def _row_values(self, row):
@@ -752,6 +817,8 @@ class PackingApp(tk.Tk):
         if not item:
             return
         self.tree.selection_set(item)
+        self.tree.focus(item)
+        self.tree.focus_set()
         if column == "#0":
             self._toggle_current()
             return "break"
@@ -864,7 +931,12 @@ class PackingApp(tk.Tk):
         if not row or self.busy:
             return
         dialog = self._text_dialog("Packing PDF details", row["path"], row.get("details", row.get("message", "")))
-        self._dialog_button(dialog.actions, "Open source PDF", lambda: self.open_path(self.date_folder / row["path"])).pack(side="left")
+        self._dialog_button(dialog.actions, "Open source PDF", lambda: self.open_path(self.date_folder / row["path"])).pack(side="left", padx=(0, 8))
+        if row.get("status") not in ("ERROR", "COURIER") and row.get("outputs"):
+            def choose_orders():
+                dialog.destroy()
+                self._review_orders(row)
+            self._dialog_button(dialog.actions, "Review or reprint orders", choose_orders).pack(side="left")
         if row.get("is_shopee"):
             ttk.Label(dialog.actions, text="Courier: " + row.get("courier", "Auto") + "  ·  Change it in the main list.", style="Muted.TLabel").pack(side="left", padx=14)
 
@@ -893,33 +965,105 @@ class PackingApp(tk.Tk):
         box.configure(yscrollcommand=scroll.set)
         dialog.actions = ttk.Frame(container, style="App.TFrame")
         dialog.actions.pack(fill="x", pady=(12, 0))
-        ttk.Button(dialog.actions, text="Close", command=dialog.destroy).pack(side="right")
+        close = ttk.Button(dialog.actions, text="Close", command=dialog.destroy)
+        close.pack(side="right")
         dialog.bind("<Escape>", lambda event: dialog.destroy())
         dialog.grab_set()
+        close.focus_set()
         return dialog
+
+    def _update_review_queue(self):
+        from review_queue import review_issues
+        self.review_items = review_issues(self.date_folder, self.entries, self.reconciliation, self.name_source_issues)
+        suffix = f" ({len(self.review_items)})" if self.review_items else ""
+        self.preflight_button.configure(text="Pre-print review" + suffix)
+
+    def open_preflight(self, issues=None, allow_continue=False):
+        from review_queue import ReviewQueue
+        dialog = ReviewQueue(self, self.date_folder, self.review_items if issues is None else issues,
+                             self.reconciliation.get("counts", {}), allow_continue=allow_continue,
+                             on_products=lambda: self.open_products(attention_only=True),
+                             on_review=self._focus_review_source,
+                             review_paths=[row["path"] for row in self.entries])
+        if allow_continue:
+            self.wait_window(dialog)
+            return dialog.result
+
+    def _focus_review_source(self, issue):
+        for key, row in self.row_entries.items():
+            if row["path"] in (issue.get("path"), issue.get("related_path")):
+                self.tree.selection_set(key)
+                self.tree.focus(key)
+                self.tree.see(key)
+                self.tree.focus_set()
+                break
+
+    def open_dispatch(self):
+        from dispatch_ui import DispatchWindow
+        DispatchWindow(self, self.date_folder, waybills=self.reconciliation.get("waybills", {}))
 
     def review(self):
         row = self.current_entry()
-        if not row or not row.get("requires_revision"):
-            return
-        dialog = self._text_dialog("Review changed packing file", "Compare the earlier packing record with the current PDF",
-                                   "Check whether these orders have already been packed before creating a revision.\n\n" + row.get("details", ""))
-        def revise():
-            self.revisions.add(row["path"])
-            self.checked.add(row["path"])
-            row["message"] = "Reviewed — revision selected"
-            self._refresh_selection()
-            dialog.destroy()
-        def keep():
-            dialog.destroy()
-            self.call_engine({"action": "acknowledge", "selected": {"path": row["path"], "sha256": row["sha256"]}},
-                             lambda result: self.scan(), "Saving the changed-file review...")
-        ttk.Button(dialog.actions, text="Create revision", command=revise).pack(side="left", padx=(0, 8))
-        ttk.Button(dialog.actions, text="Keep earlier output", command=keep).pack(side="left")
+        if row and row.get("requires_revision"):
+            self._review_orders(row)
+
+    def _review_orders(self, row):
+        from revision_ui import RevisionDialog
+
+        selection = {"path": row["path"], "sha256": row["sha256"],
+                     "platform": row["platform"], "courier": row["courier"]}
+
+        def shown(preview):
+            reviewed = dict(selection)
+            if preview.get("review_token"):
+                reviewed["review_token"] = preview["review_token"]
+
+            def generate_orders(order_keys):
+                if order_keys is None:
+                    self.revisions.add(row["path"])
+                    self.checked.add(row["path"])
+                    if reviewed.get("review_token"):
+                        self.review_tokens[row["path"]] = reviewed["review_token"]
+                    row["message"] = "Reviewed — full revision selected"
+                    self._refresh_selection()
+                    return
+                approved = dict(reviewed, revision=bool(preview.get("requires_revision")))
+                approved["order_keys"] = order_keys
+                self._generate_selection([approved])
+
+            def keep():
+                self.call_engine({"action": "acknowledge", "selected": reviewed},
+                                 lambda result: self.scan(), "Saving the changed-file review...")
+
+            RevisionDialog(self, preview, generate_orders, on_keep=keep if preview.get("requires_revision") else None)
+
+        self.call_engine({"action": "revision_preview", "selected": selection}, shown, "Comparing packing orders...")
 
     def generate(self):
         selected = generation_selection(self.entries, self.checked, self.revisions)
+        for source in selected:
+            if source["path"] in self.review_tokens:
+                source["review_token"] = self.review_tokens[source["path"]]
+        self._generate_selection(selected)
+
+    def _generate_selection(self, selected):
         if not selected or self.busy:
+            return
+        sources = {entry["path"]: entry.get("order_keys") for entry in selected}
+
+        def affects_print(item):
+            paths = (item.get("path"), item.get("related_path"))
+            key = item.get("order_key")
+            for path in paths:
+                if path in sources and (not sources[path] or not key or key in sources[path]):
+                    return True
+            return item.get("kind") in ("missing_packing_list", "waybill_identity_conflict")
+
+        preflight = [item for item in self.reconciliation.get("issues", [])
+                     if (item.get("severity") == "error" or item.get("kind") in
+                         ("missing_waybill", "wrong_output_courier", "changed_output_coverage"))
+                     and affects_print(item)]
+        if preflight and not self.open_preflight(issues=preflight, allow_continue=True):
             return
         request = {"action": "generate", "selected": selected, "output_format": "pdf"}
         def completed(result):
@@ -1011,7 +1155,7 @@ class PackingApp(tk.Tk):
                 for item in self.name_attention.get("items", []) for reason in item["reasons"]}
         if not keys - self._attention_seen:
             return
-        if self.busy or self.grab_current() is not None:
+        if self.busy or self.grab_current() is not None or not self.winfo_viewable() or self.focus_displayof() is None:
             self._attention_prompt_timer = self.after(1000, self._prompt_name_attention)
             return
         self._attention_seen.update(keys)
@@ -1066,6 +1210,7 @@ class PackingApp(tk.Tk):
             tree.delete(*tree.get_children())
             links.clear()
             groups = {}
+            by_name = {document['filename']: document for document in self.outputs}
             for output in self.outputs:
                 if not (self.output_folder / output["filename"]).is_file():
                     continue
@@ -1078,6 +1223,16 @@ class PackingApp(tk.Tk):
                 shipment_label = f' / {shipments} shipments' if shipments != count else ""
                 document = tree.insert(groups[group], "end", text=f'{output["filename"]}  |  {count} orders{shipment_label}{suffix}')
                 links[document] = output, None
+                for name in output.get('replacements', []):
+                    replacement = by_name.get(name)
+                    if replacement:
+                        node = tree.insert(document, 'end', text=f'Replacement checklist  ·  {name}')
+                        links[node] = replacement, None
+                replaced = output.get('superseded_orders', [])
+                if replaced:
+                    branch = tree.insert(document, 'end', text=f'Replaced orders or shipments  ·  {len(replaced)}')
+                    for label in replaced:
+                        tree.insert(branch, 'end', text=label)
                 for source in output.get("included_sources", []):
                     source_orders = source.get("orders", [])
                     count = len({(o.get("platform"), o.get("order_id")) for o in source_orders})
@@ -1106,7 +1261,12 @@ class PackingApp(tk.Tk):
             if not value:
                 return
             output = value[0]
-            if output.get("status") != "active":
+            if output.get('status') == 'partially superseded':
+                if not messagebox.askokcancel('Earlier checklist',
+                                              'Some orders on this checklist have replacements. See Replaced orders or shipments before using the earlier PDF.',
+                                              parent=dialog, default=messagebox.CANCEL):
+                    return
+            elif output.get("status") != "active":
                 messagebox.showinfo("Earlier document", "This document is " + output.get("status", "superseded") + ". Use its replacement or generate another copy from the main screen.", parent=dialog)
                 return
             self.open_path(self.output_folder / output["filename"])
@@ -1132,7 +1292,9 @@ class PackingApp(tk.Tk):
                 "For Shopee, click the Courier cell to choose Auto, SPX or FLASH. Auto reads the nearest courier folder first, then the filename.\n\n"
                 "Choose Generate Packing Lists to create A4 PDFs. Finished documents go into 000 Output inside the selected date. Existing documents are never overwritten.\n\n"
                 "If repeated orders are found, No generates only orders without an existing matching output. The continuation link includes earlier generated orders. Enter and Escape choose No.\n\n"
-                "Select a PDF and choose File details to inspect it. Changed files must be reviewed before they can be included.\n\n"
+                "Open Pre-print review to compare packing lists and waybills. Select an issue to see its source page.\n\n"
+                "Select a changed PDF and choose Review changed file to compare earlier and current orders. File details also opens the order selector for reprints.\n\n"
+                "Dispatch closeout records packed parcels, courier handoff, set-aside orders and manually reported evidence status.\n\n"
                 "Products / Define Names lets you link stable SKUs to the Product Name and Size used in your inventory. You can also inspect the Ecommerce Name and Ecommerce Variation underneath each SKU. Review rows unlock automatically; completed products require explicit unlocking.\n\n"
                 "The flashing Review button highlights products in these PDFs with missing SKUs or standard names. You can choose Later and still generate; blank standard fields use the ecommerce text. Correct missing seller SKUs on the website and refresh with updated PDFs.\n\n"
                 "Completed documents shows the PDFs, orders and products recorded in each earlier document. Open Output Folder opens all generated documents together.\n\n"
@@ -1140,6 +1302,9 @@ class PackingApp(tk.Tk):
         self._text_dialog("Packing List Manager help", "Your daily packing workflow", text)
 
     def close(self):
+        if self._active_dialog() is not None:
+            self._focus_active_dialog()
+            return
         if self.busy:
             messagebox.showinfo("Working", "Please wait for the current scan, export or batch to finish.", parent=self)
             return
@@ -1245,7 +1410,7 @@ def ui_self_test(report_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Packing List Manager 2.0.0 Python desktop app")
+    parser = argparse.ArgumentParser(description=f"{APP_TITLE} Python desktop app")
     parser.add_argument("--folder", help="Main packing folder or YYYYMMDD date folder")
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR, help="Independent application data folder")
     parser.add_argument("--self-test", type=Path, metavar="REPORT_JSON", help="Run isolated UI checks and save their report")
@@ -1256,6 +1421,8 @@ def main():
     try:
         instance = _single_instance()
     except RuntimeError as exc:
+        if _activate_existing_window():
+            return
         root = tk.Tk()
         root.withdraw()
         messagebox.showinfo("Already open", str(exc), parent=root)

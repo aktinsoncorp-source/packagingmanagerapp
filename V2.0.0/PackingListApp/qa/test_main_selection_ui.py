@@ -73,6 +73,20 @@ class UseHeadingTests(unittest.TestCase):
         self.click_heading(20)
         self.assertEqual(self.app.checked, before)
 
+    def test_pdf_row_focus_follows_mouse_and_refresh_selection(self):
+        tree = self.app.tree
+        self.assertEqual(tree.focus(), tree.selection()[0])
+        x, y, width, height = tree.bbox("2", "#0")
+        tree.event_generate("<Button-1>", x=x+width//2, y=y+height//2, time=1000)
+        tree.event_generate("<ButtonRelease-1>", x=x+width//2, y=y+height//2, time=1010)
+        self.app.update()
+        self.assertEqual(tree.focus(), "2")
+        self.assertEqual(tree.selection(), ("2",))
+        self.assertIn("FLASH/2.pdf", self.app.checked)
+        self.app._populate_files("FLASH/8.pdf")
+        self.assertEqual(tree.focus(), "8")
+        self.assertEqual(tree.selection(), ("8",))
+
 
 if __name__ == "__main__":
     unittest.main()

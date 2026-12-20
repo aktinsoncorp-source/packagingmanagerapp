@@ -19,7 +19,7 @@ def prepare(application, removal_list):
     files = {p.relative_to(application).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
              for p in sorted(application.rglob('*')) if p.is_file() and p.name != 'Package Manifest.json'}
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).parent, text=True).strip()
-    manifest = {'app': 'Packing List Manager', 'version': '2.0.0', 'source_commit': commit,
+    manifest = {'app': 'Packing List Manager', 'version': '2.0.5', 'source_commit': commit,
                 'files_sha256': files, 'preserve_on_upgrade_and_uninstall': sorted(PRESERVE)}
     (application / 'Package Manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     def nsis(value):

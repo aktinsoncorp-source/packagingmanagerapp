@@ -108,6 +108,18 @@ class LazadaTrackingTests(unittest.TestCase):
         self.assertEqual([len(o.items) for o in split], [1, 1])
         self.assertTrue(all(o.items[0].seller_sku == 'SILICONE-OIL-1L' for o in split))
 
+    def test_headerless_page_retains_the_last_two_lines_of_the_previous_shipment(self):
+        path = Path(os.environ.get('PACKING_LAZADA_CONTINUATION_PDF',
+                                   r'C:\Users\Admin\Desktop\ONLINE SHOPS\20261117\LAZADA\LAZADA-PL-1-20261117.pdf'))
+        if not path.exists():
+            self.skipTest('Private Lazada continuation PDF is not available')
+        batch = parse_pdf(path)
+        self.assertEqual((len(batch.orders), batch.pieces), (13, 46))
+        shipment = next(o for o in batch.orders if o.tracking_id == 'P2424PA435VAQ')
+        self.assertEqual(shipment.pieces, 15)
+        self.assertEqual([(i.seller_sku, i.pieces) for i in shipment.items[-2:]],
+                         [('AOS-LIQUID-1KG', 1), ('ESTERQUAT-PASTE-1KG', 1)])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

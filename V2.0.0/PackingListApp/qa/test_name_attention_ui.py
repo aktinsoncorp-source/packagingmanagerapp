@@ -24,6 +24,8 @@ class NameAttentionTests(unittest.TestCase):
         self.app = PackingApp(data_dir=Path(__file__).parent / "unused-attention-data", auto_scan=False)
         self.app.geometry("1100x688")
         self.app.update()
+        self.app.focus_force()
+        self.app.update()
 
     def tearDown(self):
         for child in self.app.winfo_children():
@@ -104,9 +106,32 @@ class NameAttentionTests(unittest.TestCase):
         self.app._set_name_attention(report)
         self.app._prompt_name_attention()
         self.prompts()[0].destroy()
+        self.app.update()
         self.app._set_name_attention(REPORT)
         self.app._prompt_name_attention()
         self.assertEqual(len(self.prompts()), 1)
+
+    def test_advisory_waits_while_main_window_is_hidden(self):
+        self.app.withdraw()
+        self.app.update()
+        self.app._set_name_attention(REPORT)
+        self.app._prompt_name_attention()
+        self.assertEqual(self.prompts(), [])
+        self.assertIsNone(self.app.grab_current())
+        self.app.deiconify()
+        self.app.focus_force()
+        self.wait_for(lambda: bool(self.prompts()))
+        self.assertTrue(self.prompts()[0].winfo_viewable())
+
+    def test_returning_to_main_window_focuses_visible_dialog(self):
+        self.app._set_name_attention(REPORT)
+        self.app._prompt_name_attention()
+        dialog, = self.prompts()
+        self.app.update()
+        self.app.focus_force()
+        self.wait_for(lambda: self.app.focus_displayof() is dialog.review_button)
+        self.app.close()
+        self.assertTrue(dialog.winfo_viewable())
 
 
 if __name__ == "__main__":

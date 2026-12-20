@@ -1,5 +1,7 @@
 # Packing list preferences
 
+- Current release is V2.0.5, with pre-print reconciliation, PDF review, desktop dispatch closeout and targeted revisions. V2.0.2 added Lazada continuation handling, Shopee courier review and Windows focus fixes. V2.0.1 added TikTok tracking headers. Keep the existing `V2.0.0` source folder and app/executable names; this supersedes earlier instructions to freeze the version at 2.0.0. TikTok prints source Tracking Number beneath Order ID, preserving existing order keys, fingerprints and audit snapshots.
+
 - V2 size sorting recognizes GRAM/GRAMS and LIT/LITER/LITRE spellings alongside abbreviations. For this inventory, 1 GAL equals 3.5 liters for sorting only; keep weight and volume in separate unit families and preserve displayed names/sizes.
 
 - V2 setup defaults to C:\Program Files\Packing List Manager, supports reinstall/update in place, and requests administrator elevation only for setup. Installed app data lives in %LOCALAPPDATA%\Packing List Manager; preserve saved catalogs/settings on reinstall/uninstall and migrate existing V2 per-user data before falling back to V1 or bundled defaults. Portable/source copies retain local data. Keep V2.0.0 and the existing app/executable/folder names.

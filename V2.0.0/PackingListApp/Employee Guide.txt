@@ -1,7 +1,7 @@
-PACKING LIST MANAGER 2.0.0
+PACKING LIST MANAGER 2.0.5
 
 INSTALL
-Double-click Packing List Manager Setup 2.0.0.exe and follow the setup screens.
+Double-click Packing List Manager Setup 2.0.5.exe and follow the setup screens.
 Setup installs in C:\Program Files\Packing List Manager and requests administrator
 permission. Run setup again to reinstall/update; close the app first. Daily use
 does not need administrator permission. No separate Python installation is needed.
@@ -14,14 +14,25 @@ Keep App Files, ProductNames.json and SkuCatalog.json with the application.
 
 DAILY USE
 1. Open Packing List Manager from its shortcut or application folder.
-2. Choose your main packing folder and the packing date.
-3. Check Use beside the PDFs to include. Click Use in the heading to select all.
-4. Review any highlighted issues. Define Names shows the inventory Product Name
-   and Size attached to each SKU; Ecommerce Details shows its website descriptions.
+2. Choose your main packing folder and date. Keep the packing lists and waybills
+   together in that dated folder.
+3. Open Pre-print review to check for missing, unmatched, or conflicting records.
+   Select an issue to see its source PDF. Define Names shows the inventory name
+   and size linked to each SKU.
+4. Check Use beside the PDFs to include. Click Use in the heading to select all.
 5. Click Generate Packing Lists. Finished A4 PDFs appear in that date's 000 Output.
+6. Open Dispatch closeout to record packed, handed off, canceled, or set-aside
+   parcels and the progress of any evidence you track at the desktop.
+
+For a changed file, use Review changed file to compare earlier and current
+orders. For an already processed PDF, open File details and choose Review or
+reprint orders. Select the orders to print. Completed documents shows when all
+or part of an earlier checklist has been superseded.
 
 Lazada shows Order Number and Tracking Number. Separate tracking numbers remain
 separate shipment tables even when the order number is the same.
+TikTok shows Order ID and the source Tracking Number beneath it. Earlier PDFs
+without tracking still work; an unreadable tracking label requires review.
 If repeated orders are found, No includes only orders without a matching output.
 
 PRODUCTS AND UPDATES

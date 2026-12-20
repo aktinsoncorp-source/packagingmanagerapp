@@ -88,6 +88,31 @@ class RegenerationTests(unittest.TestCase):
         self.assertEqual({o['status'] for o in self.history()['outputs'].values()}, {'active'})
         self.assertEqual(len(engine.read_completed_doc(Path(second['path']), 'SPX')), 2)
 
+    def test_shopee_courier_change_requires_review_and_replaces_previous_checklist(self):
+        source = self.source('one.pdf', ['A'])
+        self.items[source.name][0].platform = 'FLASH'
+
+        def parse(path, carrier=None, allow_unassigned=False):
+            orders = self.items[Path(path).name]
+            return Batch(str(path), orders[0].platform, file_hash(path), orders)
+
+        engine.parse_pdf.side_effect = parse
+        original = self.generate()[0]
+        self.assertTrue(original['filename'].startswith('FLASH_'))
+        self.items[source.name][0].platform = 'SPX'
+        entry = self.scan()['entries'][0]
+        self.assertEqual(entry['status'], 'REVIEW')
+        self.assertIn('different courier', entry['message'])
+        selected = [{'path': entry['path'], 'sha256': entry['sha256']}]
+        with self.assertRaisesRegex(PackingError, 'explicit revision review'):
+            engine.generate(self.folder, selected, verifier=layout)
+        selected[0]['revision'] = True
+        replacement = generate_approved(self.folder, selected, verifier=layout, repeat_action='skip')['outputs'][0]
+        self.assertTrue(replacement['filename'].startswith('SPX_'))
+        outputs = self.history()['outputs']
+        self.assertEqual(outputs[original['filename']]['status'], 'superseded')
+        self.assertEqual(self.scan()['entries'][0]['status'], 'DONE')
+
     def test_deleting_output_marks_all_its_pdfs_missing_then_recovers(self):
         self.source('one.pdf', ['A'])
         self.source('two.pdf', ['B'])

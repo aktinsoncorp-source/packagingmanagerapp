@@ -1,12 +1,14 @@
-# Packing List Manager 2.0.0
+# Packing List Manager 2.0.5
 
-This is the approved V2 release, with Python source preserved. The **Release** folder contains **Packing List Manager Setup 2.0.0.exe** and a portable ZIP. Run the installer for Windows shortcuts and an uninstaller, or extract the entire ZIP and open **Packing List Manager.exe**. The installed V1 app remains in its original folder.
+This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.5.exe** for Windows shortcuts and an uninstaller, or extract the entire portable ZIP and open **Packing List Manager.exe**.
 
 For the source preview, double-click **Start Packing List Manager.cmd**. Its existing settings can point to `Test Data`, with dated copies of the reference PDFs. Packaged copies start without a preset source folder: choose your usual packing folder and date. They include the approved product definitions and SKU catalog, with no test orders, outputs or history.
 
-The main screen provides the date/folder, PDF selections, courier choices and **Generate packing lists**. **Products** opens the SKU catalog; unlock it to edit **Product Name** and **Size**. **Ecommerce details** shows the marketplace names, variations and seller SKUs behind each definition. The existing packing, repeat-order, changed-file review, history and sales workflows are retained.
+The main screen provides the date and folder, PDF selections, courier choices and **Generate packing lists**. **Products** opens the SKU catalog. Unlock it to edit **Product Name** and **Size**. **Ecommerce details** shows the marketplace names, variations and seller SKUs behind each definition.
 
-The approved Station Board design uses graphite gray and off-white, strong dividers, a prominent packing date, and document actions on the right. A full-width animated loading bar appears while work is running. Products uses the matching theme; an asterisk and yellow highlight identify unsaved rows. The interface is checked at 125% scaling in an 1100×688 window. This design update keeps version **2.0.0**.
+**Pre-print review** matches waybills to packing lists in the selected folder and shows issues next to the source PDF page. **Dispatch closeout** tracks packed parcels, courier handoff, set-aside orders and manually recorded evidence status. **Review changed file** compares order details side by side. Use **File details** to reprint selected orders from an existing source. **Completed documents** shows which earlier checklists were replaced in full or in part.
+
+The approved Station Board design uses graphite gray and off-white, strong dividers, a prominent packing date, and document actions on the right. A full-width animated loading bar appears while work is running. Products uses the matching theme. An asterisk and yellow highlight identify unsaved rows. The interface is checked at 125% scaling in an 1100×688 window. Version **2.0.1** added TikTok tracking numbers to packing headers. Version **2.0.2** fixes verified Lazada continuation pages and restores focus to open dialogs when returning to the app. Source remains in the existing `V2.0.0` folder.
 
 Click the **Use** heading to select all eligible PDFs, including **Process again** rows; click again to clear them. Completed Define Names rows open locked; products needing review open unlocked. You can still view Ecommerce Details and copy with **Ctrl+C**, or right-click a row to copy its SKU, Product Name or Size. Editing completed rows requires explicit unlocking.
 
@@ -30,4 +32,4 @@ The launcher uses this computer's available Python runtime, or a `.venv` here, t
 
 For development, run `python PackingListApp/src/app.py`. Optional `--data-dir` and `--folder` arguments support isolated testing. The packaged application needs no separately installed Python; Microsoft Word desktop is still required for verified PDF export.
 
-The installer defaults to your account's `AppData/Local/Programs/Packing List Manager` folder. It creates **Packing List Manager V2** shortcuts, keeping earlier V1 shortcuts separate. Reinstall keeps existing product definitions, SKU catalogs and settings. Uninstall removes only known program files and retains your saved data and dated outputs.
+The installer defaults to `C:\Program Files\Packing List Manager`. Saved data lives in `%LOCALAPPDATA%\Packing List Manager`. It creates **Packing List Manager V2** shortcuts, keeping earlier V1 shortcuts separate. Reinstall keeps existing product definitions, SKU catalogs and settings. Uninstall removes only known program files and retains your saved data and dated outputs.
