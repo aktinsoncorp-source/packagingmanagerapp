@@ -12,7 +12,8 @@ Start with `../Start Packing List Manager.cmd`, or `python src/app.py`. V2 uses 
 - `src/engine.py`: date/history operations, repeat decisions, PDF-only generation and immutable audit snapshots.
 - `src/lazada_history.py`: verified tracking links for earlier Lazada outputs without altering their audit snapshots.
 - `src/documents.py`: A4 layouts, platform colors, prices, buyer comments and picking summaries.
-- `src/sales.py`: full-date Excel exports for daily product totals and item sales with source prices.
+- `src/sales.py` handles full-date item sales, daily totals and verified Excel and PDF publication.
+- `src/inventory.py` builds the Inventory by category grid from those same totals. Named product families use their own size columns. Other measured products default to Chemicals and unclassified variations appear in Other Items. The grid preserves separate columns if one product has both weight and volume at the same nominal size.
 - `src/assets/verify_word.ps1`: actual Word pagination verification and PDF export.
 - `src/products_excel.ps1`: temporary Excel workbook lifecycle without a Python COM package.
 

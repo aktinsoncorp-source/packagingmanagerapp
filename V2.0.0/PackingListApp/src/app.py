@@ -1137,14 +1137,18 @@ class PackingApp(tk.Tk):
                        activebackground=SELECTED, activeforeground=INK)
         menu.add_command(label="Excel workbook", command=lambda: self.export_daily_summary("xlsx"))
         menu.add_command(label="A4 PDF", command=lambda: self.export_daily_summary("pdf"))
+        menu.add_separator()
+        menu.add_command(label="Inventory by category · Excel", command=lambda: self.export_daily_summary("xlsx", inventory=True))
+        menu.add_command(label="Inventory by category · A4 PDF", command=lambda: self.export_daily_summary("pdf", inventory=True))
         button = self.daily_summary_button
         menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
-    def export_daily_summary(self, output_format):
+    def export_daily_summary(self, output_format, *, inventory=False):
         def done(result):
             self.status_var.set(result["message"])
             self.open_path(result["path"])
-        self.call_engine({"action": "daily_summary_export", "output_format": output_format},
+        action = "inventory_export" if inventory else "daily_summary_export"
+        self.call_engine({"action": action, "output_format": output_format},
                          done, "Preparing the daily items-out report...")
 
     def _set_name_attention(self, report, prompt=False):
@@ -1322,7 +1326,8 @@ class PackingApp(tk.Tk):
                 "The flashing Review button highlights products in these PDFs with missing SKUs or standard names. You can choose Later and still generate; blank standard fields use the ecommerce text. Correct missing seller SKUs on the website and refresh with updated PDFs.\n\n"
                 "Completed documents shows the PDFs, orders and products recorded in each earlier document. Open Output Folder opens all generated documents together.\n\n"
                 "Export Item Sales creates an Excel quantity report for the entire selected date, regardless of the Use checkboxes. It does not mark orders processed.\n\n"
-                "Daily Items Out exports an Excel or A4 PDF summary of pieces by product and size for all packing PDFs on the selected date.")
+                "Daily Items Out counts all packing PDFs on the selected date. Choose Excel or A4 PDF for product totals, "
+                "or Inventory by category for a grid with sizes across the top and a grand total.")
         self._text_dialog("Packing List Manager help", "Your daily packing workflow", text)
 
     def close(self):

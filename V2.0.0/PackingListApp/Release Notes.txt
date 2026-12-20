@@ -1,5 +1,9 @@
 Packing List Manager 2.0.6
 
+Daily Items Out now also offers Inventory by category in Excel and A4 PDF.
+Yellow headers show each category's sizes above the product quantities.
+The final row shows total pieces across the selected date.
+
 Daily Items Out exports an Excel workbook or a direct A4 PDF for the selected date.
 It shows quantities by size, a total for each product and the day's total pieces.
 

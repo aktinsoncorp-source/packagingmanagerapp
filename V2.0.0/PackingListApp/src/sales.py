@@ -23,16 +23,16 @@ DAILY_WIDTHS = (48, 44, 16)
 DAILY_BORDER = '2B2B2B'
 
 
-def export_sales(folder, catalog_path, *, daily_summary=False, output_format='xlsx'):
+def export_sales(folder, catalog_path, *, daily_summary=False, inventory=False, output_format='xlsx'):
     from engine import folder_lock, recover, scan_internal, preferred_order_sources
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.table import Table, TableStyleInfo
     from openpyxl.utils import get_column_letter
 
-    if daily_summary and output_format not in ('xlsx', 'pdf'):
+    if (daily_summary or inventory) and output_format not in ('xlsx', 'pdf'):
         raise PackingError('Choose Excel or PDF for Daily Items Out.')
-    report_name = 'the daily summary' if daily_summary else 'item sales'
+    report_name = 'the daily summary' if daily_summary or inventory else 'item sales'
     if not folder.is_dir():
         raise PackingError(f'Choose an existing dated folder before exporting {report_name}.')
     from sku_registry import load_registry
@@ -92,21 +92,34 @@ def export_sales(folder, catalog_path, *, daily_summary=False, output_format='xl
         quantity = sum(row[3] for row in summary)
         if quantity != sum(row[8] for row in details):
             raise PackingError('Item sales quantities do not reconcile with order details.')
-        if daily_summary:
-            rows = _daily_summary_rows(day, totals, quantity)
-            prefix = f'{day}_Daily_Items_Out_'
+        if daily_summary or inventory:
+            if inventory:
+                from inventory import inventory_sections, write_inventory_sheet, write_inventory_pdf
+                sections = inventory_sections(totals, quantity)
+                prefix = f'{day}_Inventory_List_Online_'
+                label = 'Inventory by category'
+            else:
+                rows = _daily_summary_rows(day, totals, quantity)
+                prefix = f'{day}_Daily_Items_Out_'
+                label = 'Daily summary'
             if output_format == 'pdf':
                 with _publish_report(out, prefix, 'pdf', batches) as (temp, target):
-                    _write_daily_pdf(temp, rows)
+                    if inventory:
+                        write_inventory_pdf(temp, day, sections)
+                    else:
+                        _write_daily_pdf(temp, rows)
             else:
                 wb = Workbook()
                 ws = wb.active
-                _write_daily_sheet(ws, rows)
+                if inventory:
+                    rows = write_inventory_sheet(ws, day, sections)
+                else:
+                    _write_daily_sheet(ws, rows)
                 target = _publish_workbook(wb, out, prefix, {ws.title: rows}, batches)
-            product_count = len(rows) - 4
+            product_count = len({product for product, _ in totals})
             return {'ok': True, 'path': str(target), 'filename': target.name,
                     'quantity': quantity, 'products': product_count,
-                    'message': f'Daily summary saved. {quantity:,} pieces across {product_count:,} products.'}
+                    'message': f'{label} saved. {quantity:,} pieces across {product_count:,} products.'}
         info = [
             ['date', day], ['total_orders', len(distinct_orders)], ['total_shipments', len(seen)], ['total_quantity', quantity],
             ['item_variation_pairs', len(summary)], ['source_pdf_count', len(batches)],
@@ -234,17 +247,9 @@ def _pdf_text(value):
     return value or ''
 
 
-def _write_daily_pdf(path, rows):
-    from xml.sax.saxutils import escape
-
-    import pdfplumber
-    from reportlab.lib.colors import HexColor
-    from reportlab.lib.enums import TA_RIGHT
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle
+def daily_fonts():
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, TableStyle
 
     fonts = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
     regular, bold = 'Helvetica', 'Helvetica-Bold'
@@ -253,6 +258,20 @@ def _write_daily_pdf(path, rows):
         for name, file in ((regular, 'calibri.ttf'), (bold, 'calibrib.ttf')):
             if name not in pdfmetrics.getRegisteredFontNames():
                 pdfmetrics.registerFont(TTFont(name, str(fonts / file)))
+    return regular, bold
+
+
+def _write_daily_pdf(path, rows):
+    from xml.sax.saxutils import escape
+
+    import pdfplumber
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.enums import TA_RIGHT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, TableStyle
+
+    regular, bold = daily_fonts()
 
     document = SimpleDocTemplate(str(path), pagesize=A4, title='Daily Items Out',
                                  leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=42)

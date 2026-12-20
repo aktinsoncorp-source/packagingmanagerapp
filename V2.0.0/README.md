@@ -10,6 +10,8 @@ The main screen provides the date and folder, PDF selections, courier choices an
 
 Choose **Daily Items Out** to export an Excel workbook or A4 PDF with sizes, quantities per product and total pieces across the selected date's packing PDFs. The full-date report uses saved Define Names and opens from that date's `000 Output` folder.
 
+In the same menu, choose **Inventory by category** in Excel or A4 PDF for the **INVENTORY LIST: ONLINE** grid. Yellow rows label each category and its size columns. Additional sizes continue in another block. The final row counts pieces across all categories. Files use `YYYY-MM-DD_Inventory_List_Online_N` with independent numbering for each format.
+
 The approved Station Board design uses graphite gray and off-white, strong dividers, a prominent packing date, and document actions on the right. A full-width animated loading bar appears while work is running. Products uses the matching theme. An asterisk and yellow highlight identify unsaved rows. The interface is checked at 125% scaling in an 1100×688 window. Version **2.0.1** added TikTok tracking numbers to packing headers. Version **2.0.2** fixes verified Lazada continuation pages and restores focus to open dialogs when returning to the app. Source remains in the existing `V2.0.0` folder.
 
 Click the **Use** heading to select all eligible PDFs, including **Process again** rows; click again to clear them. Completed Define Names rows open locked; products needing review open unlocked. You can still view Ecommerce Details and copy with **Ctrl+C**, or right-click a row to copy its SKU, Product Name or Size. Editing completed rows requires explicit unlocking.

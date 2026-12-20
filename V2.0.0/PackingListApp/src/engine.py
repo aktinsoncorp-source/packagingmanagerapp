@@ -1197,10 +1197,11 @@ def handle(request):
     if action == 'courier': return set_courier(folder, request['selected'], request['carrier'])
     if action == 'scan': return scan(folder, catalog_path)
     if action == 'revision_preview': return revision_preview(folder, request['selected'], catalog_path)
-    if action in ('sales_export', 'daily_summary_export'):
+    if action in ('sales_export', 'daily_summary_export', 'inventory_export'):
         from sales import export_sales
-        if action == 'daily_summary_export':
-            return export_sales(folder, catalog_path, daily_summary=True,
+        if action != 'sales_export':
+            return export_sales(folder, catalog_path, daily_summary=action == 'daily_summary_export',
+                                inventory=action == 'inventory_export',
                                 output_format=request.get('output_format', 'xlsx'))
         return export_sales(folder, catalog_path)
     if action == 'generate':
