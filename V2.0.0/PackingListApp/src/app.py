@@ -18,7 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 
-VERSION = "2.0.5"
+VERSION = "2.0.6"
 APP_TITLE = f"Packing List Manager {VERSION}"
 _SOURCE_DIR = Path(__file__).resolve().parent
 _PACKAGED = _SOURCE_DIR.name == "Source" and _SOURCE_DIR.parent.name == "App Files"
@@ -578,6 +578,8 @@ class PackingApp(tk.Tk):
         self.generate_hint_label.grid(row=2, column=0, sticky="w", pady=10)
         self.sales_button = self._button(generate, "Export Item Sales", self.export_sales)
         self.sales_button.grid(row=3, column=0, sticky="ew")
+        self.daily_summary_button = self._button(generate, "Daily Items Out", self.export_daily_summary)
+        self.daily_summary_button.grid(row=4, column=0, sticky="ew", pady=(7, 0))
         saved = ttk.Frame(rail, style="App.TFrame")
         self.saved_panel = saved
         saved.grid(row=1, column=0, sticky="ew", pady=(15, 0))
@@ -618,12 +620,18 @@ class PackingApp(tk.Tk):
         self.files_heading.configure(padding=(12, 7 if compact else 10))
         self.generate_panel.configure(padding=8 if compact else 12)
         self.create_heading.grid_configure(pady=(0, 7 if compact else 10))
-        self.generate_button.configure(padding=(16, 10 if compact else 13))
+        self.generate_button.configure(text="Generate Packing Lists" if compact else "Generate\nPacking Lists",
+                                       padding=(10, 7) if compact else (16, 13))
+        for button in (self.sales_button, self.daily_summary_button, self.history_button,
+                       self.output_button, self.dispatch_button):
+            button.configure(padding=(9, 4 if compact else 9))
         self.generate_hint_label.grid_configure(pady=6 if compact else 10)
         self.saved_panel.grid_configure(pady=(12 if compact else 15, 0))
         self.saved_rule.grid_configure(pady=(0, 7 if compact else 10))
         self.saved_heading.grid_configure(pady=(0, 6 if compact else 8))
         self.history_button.grid_configure(pady=(0, 6 if compact else 8))
+        self.daily_summary_button.grid_configure(pady=(4 if compact else 7, 0))
+        self.dispatch_button.grid_configure(pady=(4 if compact else 7, 0))
         if compact:
             self.path_label.grid_remove()
         else:
@@ -1124,6 +1132,12 @@ class PackingApp(tk.Tk):
             self.open_path(result["path"])
         self.call_engine({"action": "sales_export"}, done, "Exporting item quantities for the full selected date...")
 
+    def export_daily_summary(self):
+        def done(result):
+            self.status_var.set(result["message"])
+            self.open_path(result["path"])
+        self.call_engine({"action": "daily_summary_export"}, done, "Preparing the daily items-out report...")
+
     def _set_name_attention(self, report, prompt=False):
         self.name_attention = report
         for attribute in ("_attention_timer", "_attention_prompt_timer"):
@@ -1298,7 +1312,8 @@ class PackingApp(tk.Tk):
                 "Products / Define Names lets you link stable SKUs to the Product Name and Size used in your inventory. You can also inspect the Ecommerce Name and Ecommerce Variation underneath each SKU. Review rows unlock automatically; completed products require explicit unlocking.\n\n"
                 "The flashing Review button highlights products in these PDFs with missing SKUs or standard names. You can choose Later and still generate; blank standard fields use the ecommerce text. Correct missing seller SKUs on the website and refresh with updated PDFs.\n\n"
                 "Completed documents shows the PDFs, orders and products recorded in each earlier document. Open Output Folder opens all generated documents together.\n\n"
-                "Export Item Sales creates an Excel quantity report for the entire selected date, regardless of the Use checkboxes. It does not mark orders processed.")
+                "Export Item Sales creates an Excel quantity report for the entire selected date, regardless of the Use checkboxes. It does not mark orders processed.\n\n"
+                "Daily Items Out creates a printable Excel summary of pieces by product and size for all packing PDFs on the selected date.")
         self._text_dialog("Packing List Manager help", "Your daily packing workflow", text)
 
     def close(self):

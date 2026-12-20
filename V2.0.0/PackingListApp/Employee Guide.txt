@@ -1,7 +1,7 @@
-PACKING LIST MANAGER 2.0.5
+PACKING LIST MANAGER 2.0.6
 
 INSTALL
-Double-click Packing List Manager Setup 2.0.5.exe and follow the setup screens.
+Double-click Packing List Manager Setup 2.0.6.exe and follow the setup screens.
 Setup installs in C:\Program Files\Packing List Manager and requests administrator
 permission. Run setup again to reinstall/update; close the app first. Daily use
 does not need administrator permission. No separate Python installation is needed.
@@ -23,6 +23,9 @@ DAILY USE
 5. Click Generate Packing Lists. Finished A4 PDFs appear in that date's 000 Output.
 6. Open Dispatch closeout to record packed, handed off, canceled, or set-aside
    parcels and the progress of any evidence you track at the desktop.
+7. At the end of the day, click Daily Items Out for a printable Excel report.
+   It counts the full day's source packing PDFs, independently of the Use
+   checkboxes and dispatch status. The workbook opens from 000 Output.
 
 For a changed file, use Review changed file to compare earlier and current
 orders. For an already processed PDF, open File details and choose Review or

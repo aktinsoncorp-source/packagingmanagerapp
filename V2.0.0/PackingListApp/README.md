@@ -1,4 +1,4 @@
-# Packing List Manager — Python source, V2.0.5
+# Packing List Manager — Python source, V2.0.6
 
 Start with `../Start Packing List Manager.cmd`, or `python src/app.py`. V2 uses Python/Tkinter for its desktop interface and retains the local Python engine.
 
@@ -12,7 +12,7 @@ Start with `../Start Packing List Manager.cmd`, or `python src/app.py`. V2 uses 
 - `src/engine.py`: date/history operations, repeat decisions, PDF-only generation and immutable audit snapshots.
 - `src/lazada_history.py`: verified tracking links for earlier Lazada outputs without altering their audit snapshots.
 - `src/documents.py`: A4 layouts, platform colors, prices, buyer comments and picking summaries.
-- `src/sales.py`: full-date quantity Excel snapshot, with source prices when available.
+- `src/sales.py`: full-date Excel exports for daily product totals and item sales with source prices.
 - `src/assets/verify_word.ps1`: actual Word pagination verification and PDF export.
 - `src/products_excel.ps1`: temporary Excel workbook lifecycle without a Python COM package.
 
@@ -38,4 +38,4 @@ The approved V2 branch is merged into `main`. Keep the source runnable and prese
 
 `qa/verify_installer.py SETUP_EXE PACKAGE_DIR --source SPLIT_LAZADA_PDF` tests installation, packaged UI, real Office output, reinstall and uninstall using an isolated QA folder; run the verification elevated for the administrator installer. `/NOINTEGRATION` suppresses shortcuts/registration and keeps data local to this isolated test. The normal installer creates all-user Windows shortcuts and an Apps & Features uninstall entry. Installed applications use `%LOCALAPPDATA%\Packing List Manager` for editable data and startup logs, seeding from an existing V2 installation before V1 or bundled defaults. Portable/source copies retain local data. Microsoft Word remains required for PDF export and Excel for live definition editing.
 
-Keep work local. The verified release Git bundle belongs in `Git/v2.0.5`. Release binaries and private catalogs stay outside Git; uploads require authorization.
+Keep work local. The verified release Git bundle belongs in `Git/v2.0.6`. Release binaries and private catalogs stay outside Git; uploads require authorization.

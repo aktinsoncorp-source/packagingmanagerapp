@@ -122,6 +122,32 @@ class SalesTests(unittest.TestCase):
         with self.assertRaisesRegex(PackingError, 'Conflicting'):
             self.export()
 
+    def test_daily_summary_groups_sizes_and_deduplicates_without_marking_processed(self):
+        lines = [Item('Soap', '250 ML', 2), Item('Soap', '1 L', 3), Item('=2+3', '', 1)]
+        self.source('SPX.pdf', 'SPX', [Order('SPX', 'A', lines)])
+        self.source('FLASH.pdf', 'FLASH', [Order('FLASH', 'A', lines)])
+        self.source('LAZADA.pdf', 'LAZADA', [Order('LAZADA', 'B', [Item('Soap', '1 L', 4)])])
+        request = {'action': 'daily_summary_export', 'folder': str(self.folder), 'catalog_path': str(self.catalog)}
+        first = engine.handle(request)
+        self.assertEqual((first['products'], first['quantity']), (2, 10))
+        self.assertEqual(first['filename'], '2026-10-03_Daily_Items_Out_1.xlsx')
+        self.assertEqual(engine.handle(request)['filename'], '2026-10-03_Daily_Items_Out_2.xlsx')
+        book = load_workbook(first['path'])
+        try:
+            report = book['Daily Items Out']
+            self.assertEqual(list(report.values)[2:], [
+                ('Product name', 'Size and quantity', 'Total pieces'),
+                ('=2+3', 'No size × 1', 1),
+                ('SOAP', '1 L × 7, 250 ML × 2', 9),
+                ('TOTAL ITEMS OUT', None, 10),
+            ])
+            self.assertEqual(report['A4'].data_type, 's')
+            self.assertEqual(report.page_setup.paperSize, int(report.PAPERSIZE_A4))
+            self.assertEqual(report.print_title_rows, '$1:$3')
+        finally:
+            book.close()
+        self.assertFalse((self.folder / '000 Output' / engine.HISTORY).exists())
+
     def test_empty_date_makes_no_workbook(self):
         with self.assertRaisesRegex(PackingError, 'No readable'):
             self.export()

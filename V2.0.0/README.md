@@ -1,12 +1,14 @@
-# Packing List Manager 2.0.5
+# Packing List Manager 2.0.6
 
-This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.5.exe** for Windows shortcuts and an uninstaller, or extract the entire portable ZIP and open **Packing List Manager.exe**.
+This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.6.exe** for Windows shortcuts and an uninstaller, or extract the entire portable ZIP and open **Packing List Manager.exe**.
 
 For the source preview, double-click **Start Packing List Manager.cmd**. Its existing settings can point to `Test Data`, with dated copies of the reference PDFs. Packaged copies start without a preset source folder: choose your usual packing folder and date. They include the approved product definitions and SKU catalog, with no test orders, outputs or history.
 
 The main screen provides the date and folder, PDF selections, courier choices and **Generate packing lists**. **Products** opens the SKU catalog. Unlock it to edit **Product Name** and **Size**. **Ecommerce details** shows the marketplace names, variations and seller SKUs behind each definition.
 
 **Pre-print review** matches waybills to packing lists in the selected folder and shows issues next to the source PDF page. **Dispatch closeout** tracks packed parcels, courier handoff, set-aside orders and manually recorded evidence status. **Review changed file** compares order details side by side. Use **File details** to reprint selected orders from an existing source. **Completed documents** shows which earlier checklists were replaced in full or in part.
+
+Choose **Daily Items Out** for a printable A4 Excel report with sizes, quantities per product and total pieces across the selected date's packing PDFs. The full-date report uses saved Define Names and opens from that date's `000 Output` folder.
 
 The approved Station Board design uses graphite gray and off-white, strong dividers, a prominent packing date, and document actions on the right. A full-width animated loading bar appears while work is running. Products uses the matching theme. An asterisk and yellow highlight identify unsaved rows. The interface is checked at 125% scaling in an 1100×688 window. Version **2.0.1** added TikTok tracking numbers to packing headers. Version **2.0.2** fixes verified Lazada continuation pages and restores focus to open dialogs when returning to the app. Source remains in the existing `V2.0.0` folder.
 
