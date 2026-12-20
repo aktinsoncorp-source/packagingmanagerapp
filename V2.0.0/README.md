@@ -8,7 +8,7 @@ The main screen provides the date and folder, PDF selections, courier choices an
 
 **Pre-print review** matches waybills to packing lists in the selected folder and shows issues next to the source PDF page. **Dispatch closeout** tracks packed parcels, courier handoff, set-aside orders and manually recorded evidence status. **Review changed file** compares order details side by side. Use **File details** to reprint selected orders from an existing source. **Completed documents** shows which earlier checklists were replaced in full or in part.
 
-Choose **Daily Items Out** for a printable A4 Excel report with sizes, quantities per product and total pieces across the selected date's packing PDFs. The full-date report uses saved Define Names and opens from that date's `000 Output` folder.
+Choose **Daily Items Out** to export an Excel workbook or A4 PDF with sizes, quantities per product and total pieces across the selected date's packing PDFs. The full-date report uses saved Define Names and opens from that date's `000 Output` folder.
 
 The approved Station Board design uses graphite gray and off-white, strong dividers, a prominent packing date, and document actions on the right. A full-width animated loading bar appears while work is running. Products uses the matching theme. An asterisk and yellow highlight identify unsaved rows. The interface is checked at 125% scaling in an 1100×688 window. Version **2.0.1** added TikTok tracking numbers to packing headers. Version **2.0.2** fixes verified Lazada continuation pages and restores focus to open dialogs when returning to the app. Source remains in the existing `V2.0.0` folder.
 

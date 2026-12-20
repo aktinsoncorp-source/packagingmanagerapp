@@ -1,5 +1,6 @@
 """Daily quantity exports from source PDFs, independent of packing/reprints."""
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,13 +19,19 @@ DETAIL_HEADERS = ['date', 'platform', 'order_id', 'line_number', 'original_produ
                   'source_pdf', 'source_sha256', 'order_fingerprint', 'unit_price', 'tracking_id']
 
 
-def export_sales(folder, catalog_path, *, daily_summary=False):
+DAILY_WIDTHS = (48, 44, 16)
+DAILY_BORDER = '2B2B2B'
+
+
+def export_sales(folder, catalog_path, *, daily_summary=False, output_format='xlsx'):
     from engine import folder_lock, recover, scan_internal, preferred_order_sources
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.table import Table, TableStyleInfo
     from openpyxl.utils import get_column_letter
 
+    if daily_summary and output_format not in ('xlsx', 'pdf'):
+        raise PackingError('Choose Excel or PDF for Daily Items Out.')
     report_name = 'the daily summary' if daily_summary else 'item sales'
     if not folder.is_dir():
         raise PackingError(f'Choose an existing dated folder before exporting {report_name}.')
@@ -85,11 +92,17 @@ def export_sales(folder, catalog_path, *, daily_summary=False):
         quantity = sum(row[3] for row in summary)
         if quantity != sum(row[8] for row in details):
             raise PackingError('Item sales quantities do not reconcile with order details.')
-        wb = Workbook()
         if daily_summary:
-            ws = wb.active
-            rows = _daily_summary(ws, day, totals, quantity)
-            target = _publish_workbook(wb, out, f'{day}_Daily_Items_Out_', {ws.title: rows}, batches)
+            rows = _daily_summary_rows(day, totals, quantity)
+            prefix = f'{day}_Daily_Items_Out_'
+            if output_format == 'pdf':
+                with _publish_report(out, prefix, 'pdf', batches) as (temp, target):
+                    _write_daily_pdf(temp, rows)
+            else:
+                wb = Workbook()
+                ws = wb.active
+                _write_daily_sheet(ws, rows)
+                target = _publish_workbook(wb, out, prefix, {ws.title: rows}, batches)
             product_count = len(rows) - 4
             return {'ok': True, 'path': str(target), 'filename': target.name,
                     'quantity': quantity, 'products': product_count,
@@ -108,6 +121,7 @@ def export_sales(folder, catalog_path, *, daily_summary=False):
             ['erp_import', 'This is a full-date snapshot. Replace the prior snapshot for that date; do not append repeated exports.'],
             ['order_counts', 'Item order_count is distinct per item; do not add these counts for the daily total.'],
         ]
+        wb = Workbook()
         wb.remove(wb.active)
         def sheet(title, headers, rows, widths, table_name):
             ws = wb.create_sheet(title)
@@ -152,14 +166,11 @@ def export_sales(folder, catalog_path, *, daily_summary=False):
                            (f' / {len(seen)} shipments.' if len(seen) != len(distinct_orders) else '.')}
 
 
-def _daily_summary(ws, day, totals, quantity):
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-
+def _daily_summary_rows(day, totals, quantity):
     sizes_by_product = defaultdict(list)
     for (product, variation), total in sorted(totals.items()):
         size = variation if variation and variation != '—' else 'No size'
         sizes_by_product[product].append((size, total['quantity']))
-    widths = (48, 44, 16)
     rows = [
         ['DAILY ITEMS OUT', None, day],
         ['From all packing PDFs for the selected date', None, None],
@@ -169,15 +180,26 @@ def _daily_summary(ws, day, totals, quantity):
         size_text = ', '.join(f'{size} × {pieces:,}' for size, pieces in sizes)
         rows.append([product, size_text, sum(pieces for _, pieces in sizes)])
     rows.append(['TOTAL ITEMS OUT', None, quantity])
+    return rows
+
+
+def _daily_shade(index, count):
+    if index in (2, count - 1):
+        return 'FFF200'
+    return 'F5F5F5' if index % 2 == 0 else 'FFFFFF'
+
+
+def _write_daily_sheet(ws, rows):
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
     ws.title = 'Daily Items Out'
-    rule = Side(style='thin', color='2B2B2B')
+    rule = Side(style='thin', color=DAILY_BORDER)
     border = Border(left=rule, right=rule, top=rule, bottom=rule)
     for number, row in enumerate(rows, 1):
         ws.append(row)
         emphasis = number in (3, len(rows))
-        shade = 'FFF200' if emphasis else 'F5F5F5' if number % 2 else 'FFFFFF'
-        lines = max(len(textwrap.wrap(str(value), int(width * .85))) for value, width in zip(row, widths))
+        shade = _daily_shade(number - 1, len(rows))
+        lines = max(len(textwrap.wrap(str(value), int(width * .85))) for value, width in zip(row, DAILY_WIDTHS))
         ws.row_dimensions[number].height = max(19, min(409, lines * 15 + 5))
         for cell in ws[number]:
             if isinstance(cell.value, str):
@@ -194,7 +216,7 @@ def _daily_summary(ws, day, totals, quantity):
                 cell.number_format = '#,##0'
     ws.merge_cells('A1:B1')
     ws.merge_cells('A2:C2')
-    for column, width in zip('ABC', widths):
+    for column, width in zip('ABC', DAILY_WIDTHS):
         ws.column_dimensions[column].width = width
     ws.freeze_panes = 'A4'
     ws.sheet_view.showGridLines = False
@@ -204,35 +226,111 @@ def _daily_summary(ws, day, totals, quantity):
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
     ws.print_title_rows = '1:3'
-    return rows
+
+
+def _pdf_text(value):
+    if isinstance(value, int):
+        return f'{value:,}'
+    return value or ''
+
+
+def _write_daily_pdf(path, rows):
+    from xml.sax.saxutils import escape
+
+    import pdfplumber
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.enums import TA_RIGHT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, TableStyle
+
+    fonts = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
+    regular, bold = 'Helvetica', 'Helvetica-Bold'
+    if (fonts / 'calibri.ttf').is_file() and (fonts / 'calibrib.ttf').is_file():
+        regular, bold = 'DailyCalibri', 'DailyCalibriBold'
+        for name, file in ((regular, 'calibri.ttf'), (bold, 'calibrib.ttf')):
+            if name not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont(name, str(fonts / file)))
+
+    document = SimpleDocTemplate(str(path), pagesize=A4, title='Daily Items Out',
+                                 leftMargin=42, rightMargin=42, topMargin=42, bottomMargin=42)
+    body = ParagraphStyle('Daily body', fontName=regular, fontSize=10, leading=12)
+    heading = ParagraphStyle('Daily heading', parent=body, fontName=bold)
+    title = ParagraphStyle('Daily title', parent=heading, fontSize=14, leading=20)
+    styles = (body, heading, title)
+    right = {style.name: ParagraphStyle(style.name + ' right', parent=style, alignment=TA_RIGHT)
+             for style in styles}
+
+    cells = []
+    for index, row in enumerate(rows):
+        style = title if index == 0 else heading if index in (2, len(rows) - 1) else body
+        cells.append([Paragraph(escape(_pdf_text(value)), right[style.name] if column == 2 else style)
+                      for column, value in enumerate(row)])
+    widths = [(document.width - 12) * width / sum(DAILY_WIDTHS) for width in DAILY_WIDTHS]
+    table = LongTable(cells, colWidths=widths, repeatRows=3, splitInRow=1)
+    table.setStyle(TableStyle([
+        ('SPAN', (0, 0), (1, 0)),
+        ('SPAN', (0, 1), (2, 1)),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 4),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+        ('GRID', (0, 2), (-1, -1), .5, HexColor('#' + DAILY_BORDER)),
+        *[('BACKGROUND', (0, index), (-1, index), HexColor('#' + _daily_shade(index, len(rows))))
+          for index in range(2, len(rows))],
+    ]))
+    document.build([table])
+
+    def column_text(table_rows):
+        # A very tall product row can continue on the next page.
+        return [''.join(''.join(_pdf_text(value).split()) for value in column) for column in zip(*table_rows)]
+
+    actual = []
+    with pdfplumber.open(path) as report:
+        for page in report.pages:
+            if (abs(page.width - A4[0]) > .1 or abs(page.height - A4[1]) > .1
+                    or not (printed := page.extract_table()) or printed[0] != rows[2]):
+                raise PackingError('Daily PDF verification failed to find the A4 report headers.')
+            actual.extend(printed[1:])
+    if column_text(actual) != column_text(rows[3:]):
+        raise PackingError('Daily PDF verification failed: printed data differs from the report totals.')
 
 
 def _publish_workbook(wb, out, prefix, sheets, batches):
-    from engine import INTERNAL
     from openpyxl import load_workbook
 
-    numbers = [int(m[1]) for p in out.iterdir()
-               if (m := re.fullmatch(re.escape(prefix) + r'(\d+)\.xlsx', p.name, re.I))]
-    target = out / f'{prefix}{max(numbers, default=0)+1}.xlsx'
-    temp = out / INTERNAL / f'.sales-{uuid.uuid4().hex}.xlsx'
     try:
-        wb.save(temp)
+        with _publish_report(out, prefix, 'xlsx', batches) as (temp, target):
+            wb.save(temp)
+            check = load_workbook(temp, read_only=True, data_only=False)
+            try:
+                for title, rows in sheets.items():
+                    actual = list(check[title].values)
+                    expected = [tuple(None if v == '' else v for v in row) for row in rows]
+                    if actual != expected:
+                        raise PackingError('Excel verification failed: exported data differs from source totals.')
+            finally:
+                check.close()
+    finally:
         wb.close()
-        check = load_workbook(temp, read_only=True, data_only=False)
-        try:
-            for title, rows in sheets.items():
-                actual = list(check[title].values)
-                expected = [tuple(None if v == '' else v for v in row) for row in rows]
-                if actual != expected:
-                    raise PackingError('Excel verification failed: exported data differs from source totals.')
-        finally:
-            check.close()
+    return target
+
+
+@contextmanager
+def _publish_report(out, prefix, extension, batches):
+    from engine import INTERNAL
+
+    pattern = re.compile(re.escape(prefix) + rf'(\d+)\.{extension}', re.I)
+    numbers = [int(m[1]) for p in out.iterdir() if (m := pattern.fullmatch(p.name))]
+    target = out / f'{prefix}{max(numbers, default=0)+1}.{extension}'
+    temp = out / INTERNAL / f'.sales-{uuid.uuid4().hex}.{extension}'
+    try:
+        yield temp, target
         for batch in batches.values():
             if file_hash(batch.path) != batch.sha256:
                 raise PackingError('A source PDF changed during export. Scan again and retry.')
         # Atomic no-overwrite publication on the supported Windows/NTFS workstation.
         os.link(temp, target)
     finally:
-        wb.close()
         temp.unlink(missing_ok=True)
-    return target

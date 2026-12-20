@@ -578,7 +578,7 @@ class PackingApp(tk.Tk):
         self.generate_hint_label.grid(row=2, column=0, sticky="w", pady=10)
         self.sales_button = self._button(generate, "Export Item Sales", self.export_sales)
         self.sales_button.grid(row=3, column=0, sticky="ew")
-        self.daily_summary_button = self._button(generate, "Daily Items Out", self.export_daily_summary)
+        self.daily_summary_button = self._button(generate, "Daily Items Out ▾", self.choose_daily_summary_format)
         self.daily_summary_button.grid(row=4, column=0, sticky="ew", pady=(7, 0))
         saved = ttk.Frame(rail, style="App.TFrame")
         self.saved_panel = saved
@@ -1132,11 +1132,20 @@ class PackingApp(tk.Tk):
             self.open_path(result["path"])
         self.call_engine({"action": "sales_export"}, done, "Exporting item quantities for the full selected date...")
 
-    def export_daily_summary(self):
+    def choose_daily_summary_format(self):
+        menu = tk.Menu(self, tearoff=False, font=("Segoe UI", 11), background=PANEL, foreground=INK,
+                       activebackground=SELECTED, activeforeground=INK)
+        menu.add_command(label="Excel workbook", command=lambda: self.export_daily_summary("xlsx"))
+        menu.add_command(label="A4 PDF", command=lambda: self.export_daily_summary("pdf"))
+        button = self.daily_summary_button
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def export_daily_summary(self, output_format):
         def done(result):
             self.status_var.set(result["message"])
             self.open_path(result["path"])
-        self.call_engine({"action": "daily_summary_export"}, done, "Preparing the daily items-out report...")
+        self.call_engine({"action": "daily_summary_export", "output_format": output_format},
+                         done, "Preparing the daily items-out report...")
 
     def _set_name_attention(self, report, prompt=False):
         self.name_attention = report
@@ -1313,7 +1322,7 @@ class PackingApp(tk.Tk):
                 "The flashing Review button highlights products in these PDFs with missing SKUs or standard names. You can choose Later and still generate; blank standard fields use the ecommerce text. Correct missing seller SKUs on the website and refresh with updated PDFs.\n\n"
                 "Completed documents shows the PDFs, orders and products recorded in each earlier document. Open Output Folder opens all generated documents together.\n\n"
                 "Export Item Sales creates an Excel quantity report for the entire selected date, regardless of the Use checkboxes. It does not mark orders processed.\n\n"
-                "Daily Items Out creates a printable Excel summary of pieces by product and size for all packing PDFs on the selected date.")
+                "Daily Items Out exports an Excel or A4 PDF summary of pieces by product and size for all packing PDFs on the selected date.")
         self._text_dialog("Packing List Manager help", "Your daily packing workflow", text)
 
     def close(self):

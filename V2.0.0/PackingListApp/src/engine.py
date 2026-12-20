@@ -1199,7 +1199,10 @@ def handle(request):
     if action == 'revision_preview': return revision_preview(folder, request['selected'], catalog_path)
     if action in ('sales_export', 'daily_summary_export'):
         from sales import export_sales
-        return export_sales(folder, catalog_path, daily_summary=action == 'daily_summary_export')
+        if action == 'daily_summary_export':
+            return export_sales(folder, catalog_path, daily_summary=True,
+                                output_format=request.get('output_format', 'xlsx'))
+        return export_sales(folder, catalog_path)
     if action == 'generate':
         if request.get('output_format', 'pdf') != 'pdf':
             raise PackingError('Packing List Manager exports PDF only.')

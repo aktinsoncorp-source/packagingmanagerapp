@@ -23,9 +23,9 @@ DAILY USE
 5. Click Generate Packing Lists. Finished A4 PDFs appear in that date's 000 Output.
 6. Open Dispatch closeout to record packed, handed off, canceled, or set-aside
    parcels and the progress of any evidence you track at the desktop.
-7. At the end of the day, click Daily Items Out for a printable Excel report.
-   It counts the full day's source packing PDFs, independently of the Use
-   checkboxes and dispatch status. The workbook opens from 000 Output.
+7. At the end of the day, click Daily Items Out and choose Excel workbook or
+   A4 PDF. Both count the full day's source packing PDFs, independently of the
+   Use checkboxes and dispatch status. The report opens from 000 Output.
 
 For a changed file, use Review changed file to compare earlier and current
 orders. For an already processed PDF, open File details and choose Review or

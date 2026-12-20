@@ -148,6 +148,35 @@ class SalesTests(unittest.TestCase):
             book.close()
         self.assertFalse((self.folder / '000 Output' / engine.HISTORY).exists())
 
+    def test_daily_pdf_matches_excel_rows_and_totals_across_a4_pages(self):
+        import pdfplumber
+        from reportlab.lib.pagesizes import A4
+
+        items = [Item(f'Soap & Oil {i:02d}', '1 L', i + 1) for i in range(70)]
+        items += [Item('Soap & Oil 00', '250 ML', 3), Item('Citronné', '', 2)]
+        self.source('SPX.pdf', 'SPX', [Order('SPX', 'A', items)])
+        self.source('FLASH.pdf', 'FLASH', [Order('FLASH', 'A', items)])
+        request = {'action': 'daily_summary_export', 'folder': str(self.folder), 'catalog_path': str(self.catalog)}
+        excel = engine.handle(request)
+        pdf = engine.handle(dict(request, output_format='pdf'))
+        self.assertEqual(pdf['quantity'], excel['quantity'])
+        self.assertEqual(pdf['filename'], '2026-10-03_Daily_Items_Out_1.pdf')
+        self.assertEqual(engine.handle(dict(request, output_format='pdf'))['filename'],
+                         '2026-10-03_Daily_Items_Out_2.pdf')
+        header, *rows = self.read(excel, 'Daily Items Out')[2:]
+        printed = []
+        with pdfplumber.open(pdf['path']) as report:
+            self.assertGreater(len(report.pages), 1)
+            for page in report.pages:
+                self.assertAlmostEqual(page.width, A4[0], places=2)
+                self.assertAlmostEqual(page.height, A4[1], places=2)
+                self.assertIn('2026-10-03', page.extract_text())
+                printed_header, *page_rows = page.extract_table()
+                self.assertEqual(printed_header, list(header))
+                printed.extend(page_rows)
+        self.assertEqual(printed, [[product, sizes or '', f'{total:,}'] for product, sizes, total in rows])
+        self.assertFalse((self.folder / '000 Output' / engine.HISTORY).exists())
+
     def test_empty_date_makes_no_workbook(self):
         with self.assertRaisesRegex(PackingError, 'No readable'):
             self.export()
