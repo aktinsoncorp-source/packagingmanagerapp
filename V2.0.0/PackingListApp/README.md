@@ -1,4 +1,4 @@
-# Packing List Manager — Python source, V2.0.7
+# Packing List Manager — Python source, V2.0.8
 
 Start with `../Start Packing List Manager.cmd`, or `python src/app.py`. V2 uses Python/Tkinter for its desktop interface and retains the local Python engine.
 
@@ -12,8 +12,9 @@ Start with `../Start Packing List Manager.cmd`, or `python src/app.py`. V2 uses 
 - `src/engine.py`: date/history operations, repeat decisions, PDF-only generation and immutable audit snapshots.
 - `src/lazada_history.py`: verified tracking links for earlier Lazada outputs without altering their audit snapshots.
 - `src/documents.py`: A4 layouts, platform colors, prices, buyer comments and picking summaries.
-- `src/sales.py` handles full-date item sales, daily totals and verified Excel and PDF publication.
-- `src/inventory.py` builds the Inventory by category grid from those same totals. Named product families use their own size columns. Other measured products default to Chemicals and unclassified variations appear in Other Items. The grid preserves separate columns if one product has both weight and volume at the same nominal size.
+- `src/sales.py` handles full-date exports and verified Excel and PDF publication.
+- `src/categories.py` defines the report categories and suggests categories from product names. An explicit category in Define Names takes precedence.
+- `src/inventory.py` builds the Inventory Summary grid for products with quantities. Named categories use the sample's size columns. The grid preserves separate columns if a product has both weight and volume at the same nominal size.
 - `src/assets/verify_word.ps1`: actual Word pagination verification and PDF export.
 - `src/products_excel.ps1`: temporary Excel workbook lifecycle without a Python COM package.
 
@@ -39,4 +40,4 @@ The approved V2 branch is merged into `main`. Keep the source runnable and prese
 
 `qa/verify_installer.py SETUP_EXE PACKAGE_DIR --source SPLIT_LAZADA_PDF` tests installation, packaged UI, real Office output, reinstall and uninstall using an isolated QA folder; run the verification elevated for the administrator installer. `/NOINTEGRATION` suppresses shortcuts/registration and keeps data local to this isolated test. The normal installer creates all-user Windows shortcuts and an Apps & Features uninstall entry. Installed applications use `%LOCALAPPDATA%\Packing List Manager` for editable data and startup logs, seeding from an existing V2 installation before V1 or bundled defaults. Portable/source copies retain local data. Microsoft Word remains required for PDF export and Excel for live definition editing.
 
-Keep work local. The verified release Git bundle belongs in `Git/v2.0.7`. Release binaries and private catalogs stay outside Git; uploads require authorization.
+Keep work local. The verified release Git bundle belongs in `Git/v2.0.8`. Release binaries and private catalogs stay outside Git; uploads require authorization.

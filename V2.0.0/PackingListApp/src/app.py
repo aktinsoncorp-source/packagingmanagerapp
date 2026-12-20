@@ -18,7 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 
-VERSION = "2.0.7"
+VERSION = "2.0.8"
 APP_TITLE = f"Packing List Manager {VERSION}"
 _SOURCE_DIR = Path(__file__).resolve().parent
 _PACKAGED = _SOURCE_DIR.name == "Source" and _SOURCE_DIR.parent.name == "App Files"
@@ -576,10 +576,8 @@ class PackingApp(tk.Tk):
         self.generate_hint = tk.StringVar()
         self.generate_hint_label = ttk.Label(generate, textvariable=self.generate_hint, style="CardMuted.TLabel", justify="left", wraplength=205)
         self.generate_hint_label.grid(row=2, column=0, sticky="w", pady=10)
-        self.sales_button = self._button(generate, "Export Item Sales", self.export_sales)
-        self.sales_button.grid(row=3, column=0, sticky="ew")
-        self.daily_summary_button = self._button(generate, "Daily Items Out ▾", self.choose_daily_summary_format)
-        self.daily_summary_button.grid(row=4, column=0, sticky="ew", pady=(7, 0))
+        self.reports_button = self._button(generate, "Reports ▾", self.choose_report)
+        self.reports_button.grid(row=3, column=0, sticky="ew")
         saved = ttk.Frame(rail, style="App.TFrame")
         self.saved_panel = saved
         saved.grid(row=1, column=0, sticky="ew", pady=(15, 0))
@@ -622,7 +620,7 @@ class PackingApp(tk.Tk):
         self.create_heading.grid_configure(pady=(0, 7 if compact else 10))
         self.generate_button.configure(text="Generate Packing Lists" if compact else "Generate\nPacking Lists",
                                        padding=(10, 7) if compact else (16, 13))
-        for button in (self.sales_button, self.daily_summary_button, self.history_button,
+        for button in (self.reports_button, self.history_button,
                        self.output_button, self.dispatch_button):
             button.configure(padding=(9, 4 if compact else 9))
         self.generate_hint_label.grid_configure(pady=6 if compact else 10)
@@ -630,7 +628,6 @@ class PackingApp(tk.Tk):
         self.saved_rule.grid_configure(pady=(0, 7 if compact else 10))
         self.saved_heading.grid_configure(pady=(0, 6 if compact else 8))
         self.history_button.grid_configure(pady=(0, 6 if compact else 8))
-        self.daily_summary_button.grid_configure(pady=(4 if compact else 7, 0))
         self.dispatch_button.grid_configure(pady=(4 if compact else 7, 0))
         if compact:
             self.path_label.grid_remove()
@@ -1126,30 +1123,27 @@ class PackingApp(tk.Tk):
 
     def export_sales(self):
         def done(result):
-            self.status_var.set(result.get("message", "Item sales exported"))
-            messagebox.showinfo("Item sales exported", result.get("message", "Export complete.") +
+            self.status_var.set(result.get("message", "Detailed Report saved"))
+            messagebox.showinfo("Detailed Report saved", result.get("message", "Export complete.") +
                                 "\n\nThis report includes every source PDF for the selected date. The Use checkboxes do not limit it.\n\nSaved to:\n" + result["path"], parent=self)
             self.open_path(result["path"])
         self.call_engine({"action": "sales_export"}, done, "Exporting item quantities for the full selected date...")
 
-    def choose_daily_summary_format(self):
+    def choose_report(self):
         menu = tk.Menu(self, tearoff=False, font=("Segoe UI", 11), background=PANEL, foreground=INK,
                        activebackground=SELECTED, activeforeground=INK)
-        menu.add_command(label="Excel workbook", command=lambda: self.export_daily_summary("xlsx"))
-        menu.add_command(label="A4 PDF", command=lambda: self.export_daily_summary("pdf"))
-        menu.add_separator()
-        menu.add_command(label="Inventory by category · Excel", command=lambda: self.export_daily_summary("xlsx", inventory=True))
-        menu.add_command(label="Inventory by category · A4 PDF", command=lambda: self.export_daily_summary("pdf", inventory=True))
-        button = self.daily_summary_button
+        menu.add_command(label="Detailed Report (Excel)", command=self.export_sales)
+        menu.add_command(label="Inventory Summary (Excel)", command=lambda: self.export_inventory("xlsx"))
+        menu.add_command(label="Inventory Summary (A4 PDF)", command=lambda: self.export_inventory("pdf"))
+        button = self.reports_button
         menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
-    def export_daily_summary(self, output_format, *, inventory=False):
+    def export_inventory(self, output_format):
         def done(result):
             self.status_var.set(result["message"])
             self.open_path(result["path"])
-        action = "inventory_export" if inventory else "daily_summary_export"
-        self.call_engine({"action": action, "output_format": output_format},
-                         done, "Preparing the daily items-out report...")
+        self.call_engine({"action": "inventory_export", "output_format": output_format},
+                         done, "Preparing the Inventory Summary...")
 
     def _set_name_attention(self, report, prompt=False):
         self.name_attention = report
@@ -1325,9 +1319,8 @@ class PackingApp(tk.Tk):
                 "Products / Define Names lets you link stable SKUs to the Product Name and Size used in your inventory. You can also inspect the Ecommerce Name and Ecommerce Variation underneath each SKU. Review rows unlock automatically; completed products require explicit unlocking.\n\n"
                 "The flashing Review button highlights products in these PDFs with missing SKUs or standard names. You can choose Later and still generate; blank standard fields use the ecommerce text. Correct missing seller SKUs on the website and refresh with updated PDFs.\n\n"
                 "Completed documents shows the PDFs, orders and products recorded in each earlier document. Open Output Folder opens all generated documents together.\n\n"
-                "Export Item Sales creates an Excel quantity report for the entire selected date, regardless of the Use checkboxes. It does not mark orders processed.\n\n"
-                "Daily Items Out counts all packing PDFs on the selected date. Choose Excel or A4 PDF for product totals, "
-                "or Inventory by category for a grid with sizes across the top and a grand total.")
+                "Reports uses the full selected date. Detailed Report exports the Item Sales workbook with original order details and available prices. "
+                "Inventory Summary groups quantities by category and size in Excel or A4 PDF. Set a product's category in Define Names.")
         self._text_dialog("Packing List Manager help", "Your daily packing workflow", text)
 
     def close(self):

@@ -1,7 +1,7 @@
-PACKING LIST MANAGER 2.0.7
+PACKING LIST MANAGER 2.0.8
 
 INSTALL
-Double-click Packing List Manager Setup 2.0.7.exe and follow the setup screens.
+Double-click Packing List Manager Setup 2.0.8.exe and follow the setup screens.
 Setup installs in C:\Program Files\Packing List Manager and requests administrator
 permission. Run setup again to reinstall/update; close the app first. Daily use
 does not need administrator permission. No separate Python installation is needed.
@@ -23,16 +23,17 @@ DAILY USE
 5. Click Generate Packing Lists. Finished A4 PDFs appear in that date's 000 Output.
 6. Open Dispatch closeout to record packed, handed off, canceled, or set-aside
    parcels and the progress of any evidence you track at the desktop.
-7. At the end of the day, open Daily Items Out. Choose Excel workbook or
-   A4 PDF for totals per product. Choose Inventory by category in Excel or
-   A4 PDF for a grid with yellow category headings and quantities by size.
-   Both layouts count the full day's packing PDFs regardless of the Use
-   checkboxes and dispatch status. The report opens from 000 Output.
+7. Open Reports at the end of the day. Detailed Report exports the Item Sales
+   workbook. Inventory Summary makes a grid with yellow category headings and
+   quantities by size in Excel or A4 PDF. Both reports count the full day's
+   packing PDFs regardless of the Use checkboxes and dispatch status. The
+   report opens from 000 Output.
 
-The inventory grid uses your saved names and sizes. Check Other Items for
-unrecognized products and sizes. Extra sizes can start another block under
-the same category. Blank cells mean no pieces for that size. The last yellow
-row counts all pieces for the day. Each export gets a new file number.
+The inventory grid shows products with quantities for that date. To change a
+category, unlock the product row in Define Names, open Edit product, choose
+Category and click Save names. Automatic suggests a category from the product
+name. Unrecognized products appear under Uncategorized. The last yellow row
+counts all pieces for the day.
 
 For a changed file, use Review changed file to compare earlier and current
 orders. For an already processed PDF, open File details and choose Review or

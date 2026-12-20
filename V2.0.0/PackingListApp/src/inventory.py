@@ -1,34 +1,25 @@
 """Full-date Inventory List: Online. Only presentation groups change here."""
 from collections import Counter, defaultdict
 from datetime import date
+import os
+from pathlib import Path
 import re
 
+from categories import CHEMICALS, SCENT, LIQUID, KITS, ESSENTIAL, MALE, FEMALE, UNCATEGORIZED
 from extractors import PackingError
 
 
 # Combined headings count packages. They do not convert weight to volume.
-CHEMICALS = 'CHEMICALS'
-SCENT = 'HOUSEHOLD SCENT'
-LIQUID = 'LIQUID COLORANT'
-KITS = 'DIY KITS'
-ESSENTIAL = 'ESSENTIAL OIL'
-MALE = 'FRAGRANCE OIL MALE'
-FEMALE = 'FRAGRANCE OIL FEMALE'
-UNISEX = 'FRAGRANCE OIL UNISEX'
-OTHER = 'OTHER ITEMS'
 FRAGRANCE_SIZES = ('30 ML', '60 ML', '100 ML', '250 ML', '1 LITER')
 COLUMNS = {
     CHEMICALS: ('100 ML / G', '250 ML / G', '1 KG / L', '2 KG', 'SACK (25KG)'),
     SCENT: ('100 ML', '250 ML', '500 ML', '1 LITER'),
     LIQUID: ('100 ML', '250 ML', '500 ML', '1 L'),
-    'POWDER COLORANT': (),
     KITS: ('10 LIT / KG YIELD', '20 LIT YIELD', '25 LIT YIELD', '2040 ML YIELD'),
     ESSENTIAL: ('30 ML', '100 ML', '250 ML', '500 ML', '1 LITER'),
     MALE: FRAGRANCE_SIZES,
     FEMALE: FRAGRANCE_SIZES,
-    UNISEX: FRAGRANCE_SIZES,
-    'FRAGRANCE OIL': FRAGRANCE_SIZES,
-    OTHER: (),
+    UNCATEGORIZED: (),
 }
 GROUPS = {
     '100 ML / G': ('100 ML', '100 G'), '250 ML / G': ('250 ML', '250 G'),
@@ -37,27 +28,6 @@ GROUPS = {
 }
 TITLE = 'INVENTORY LIST: ONLINE'
 YELLOW = 'FFFF00'
-
-
-def _category(name, size):
-    if 'DIY KIT' in name:
-        return KITS
-    if 'LIQUID COLORANT' in name or 'COLORANT LIQUID' in name:
-        return LIQUID
-    if 'POWDER COLORANT' in name or 'COLORANT POWDER' in name:
-        return 'POWDER COLORANT'
-    if 'E.O.' in name or 'ESSENTIAL OIL' in name:
-        return ESSENTIAL
-    if 'P.O.' in name or 'PERFUME OIL' in name or 'FRAGRANCE OIL' in name:
-        for marker, category in [('(M)', MALE), ('(W)', FEMALE), ('(U)', UNISEX)]:
-            if marker in name:
-                return category
-        return 'FRAGRANCE OIL'
-    if name.endswith(' SCENT') or name.startswith(('ENCAP ', 'FLOWER GARDEN SCENT ')) or name == 'ENCAP':
-        return SCENT
-    if re.fullmatch(r'\d+(?:\.\d+)? (?:ML|L|G|KG|GAL)', size):
-        return CHEMICALS
-    return OTHER
 
 
 def _size(value):
@@ -103,9 +73,9 @@ def _columns(category, products):
 def inventory_sections(totals, quantity):
     """Produce the same six-cell rows for the workbook and PDF."""
     groups = defaultdict(lambda: defaultdict(Counter))
-    for (product, variation), total in sorted(totals.items()):
-        size = _size(variation)
-        groups[_category(product, size)][product][size] += total['quantity']
+    for (category, product, variation), count in sorted(totals.items()):
+        if count > 0:
+            groups[category][product][_size(variation)] += count
 
     sections = []
     for category in COLUMNS:
@@ -181,6 +151,26 @@ def write_inventory_sheet(ws, day, sections):
     return rows
 
 
+def _pdf_text(value):
+    if isinstance(value, int):
+        return f'{value:,}'
+    return value or ''
+
+
+def _inventory_fonts():
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    fonts = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
+    regular, bold = 'Helvetica', 'Helvetica-Bold'
+    if (fonts / 'calibri.ttf').is_file() and (fonts / 'calibrib.ttf').is_file():
+        regular, bold = 'DailyCalibri', 'DailyCalibriBold'
+        for name, file in ((regular, 'calibri.ttf'), (bold, 'calibrib.ttf')):
+            if name not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont(name, str(fonts / file)))
+    return regular, bold
+
+
 def write_inventory_pdf(path, day, sections):
     from xml.sax.saxutils import escape
     from reportlab.lib.colors import HexColor, black
@@ -188,9 +178,8 @@ def write_inventory_pdf(path, day, sections):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import KeepTogether, LongTable, Paragraph, SimpleDocTemplate, TableStyle
-    from sales import daily_fonts, _pdf_text
 
-    _, bold = daily_fonts()
+    _, bold = _inventory_fonts()
     document = SimpleDocTemplate(str(path), pagesize=A4, title=TITLE, leftMargin=36,
                                  rightMargin=36, topMargin=52, bottomMargin=36)
     width = document.width - 12
@@ -235,7 +224,6 @@ def _verify_inventory_pdf(path, day, sections):
     """Compare cell by cell, allowing wraps and repeated headers at page breaks."""
     import pdfplumber
     from reportlab.lib.pagesizes import A4
-    from sales import _pdf_text
 
     def normalized(row):
         return [''.join(_pdf_text(value).split()) for value in row]

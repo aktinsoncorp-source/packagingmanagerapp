@@ -68,15 +68,16 @@ class UseHeadingTests(unittest.TestCase):
         self.click_heading(20)
         self.assertEqual(self.app.checked, set())
 
-    def test_daily_menu_keeps_product_totals_and_routes_both_inventory_formats(self):
+    def test_reports_menu_routes_detailed_and_both_inventory_formats(self):
         with patch("app.tk.Menu.tk_popup", autospec=True) as show, patch.object(self.app, 'call_engine') as call:
-            self.app.daily_summary_button.invoke()
+            self.app.reports_button.invoke()
             menu = show.call_args.args[0]
-            for index in (0, 1, 3, 4):
+            self.assertEqual(menu.index("end"), 2)
+            for index in range(3):
                 menu.invoke(index)
             self.assertEqual([c.args[0] for c in call.call_args_list],
-                             [dict(action=action, output_format=fmt)
-                              for action in ('daily_summary_export', 'inventory_export') for fmt in ('xlsx', 'pdf')])
+                             [dict(action='sales_export'), dict(action='inventory_export', output_format='xlsx'),
+                              dict(action='inventory_export', output_format='pdf')])
 
     def test_header_does_nothing_while_working(self):
         before = self.app.checked.copy()

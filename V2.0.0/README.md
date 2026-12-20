@@ -1,6 +1,6 @@
-# Packing List Manager 2.0.7
+# Packing List Manager 2.0.8
 
-This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.7.exe** for Windows shortcuts and an uninstaller. For portable use, keep all files from the release application folder together and open **Packing List Manager.exe** there.
+This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.8.exe** for Windows shortcuts and an uninstaller. For portable use, keep all files from the release application folder together and open **Packing List Manager.exe** there.
 
 For the source preview, double-click **Start Packing List Manager.cmd**. Its existing settings can point to `Test Data`, with dated copies of the reference PDFs. Packaged copies start without a preset source folder: choose your usual packing folder and date. They include the approved product definitions and SKU catalog, with no test orders, outputs or history.
 
@@ -8,9 +8,9 @@ The main screen provides the date and folder, PDF selections, courier choices an
 
 **Pre-print review** matches waybills to packing lists in the selected folder and shows issues next to the source PDF page. **Dispatch closeout** tracks packed parcels, courier handoff, set-aside orders and manually recorded evidence status. **Review changed file** compares order details side by side. Use **File details** to reprint selected orders from an existing source. **Completed documents** shows which earlier checklists were replaced in full or in part.
 
-Choose **Daily Items Out** to export an Excel workbook or A4 PDF with sizes, quantities per product and total pieces across the selected date's packing PDFs. The full-date report uses saved Define Names and opens from that date's `000 Output` folder.
+Open **Reports** for the selected date. **Detailed Report (Excel)** creates the Item Sales workbook with quantities, order details and available source prices. **Inventory Summary** creates the **INVENTORY LIST: ONLINE** grid in Excel or A4 PDF. Yellow headers show each category and its sizes. Products appear when they have quantities for the selected date. The last row counts all pieces for the day. Reports open from the date's `000 Output` folder.
 
-In the same menu, choose **Inventory by category** in Excel or A4 PDF for the **INVENTORY LIST: ONLINE** grid. Yellow rows label each category and its size columns. Additional sizes continue in another block. The final row counts pieces across all categories. Files use `YYYY-MM-DD_Inventory_List_Online_N` with independent numbering for each format.
+In **Define Names**, unlock editing and the product row, then choose a **Category** in **Edit product**. **Automatic** suggests a category from the product name or places the product under **Uncategorized**. Save names to keep your selection for future summaries.
 
 The approved Station Board design uses graphite gray and off-white, strong dividers, a prominent packing date, and document actions on the right. A full-width animated loading bar appears while work is running. Products uses the matching theme. An asterisk and yellow highlight identify unsaved rows. The interface is checked at 125% scaling in an 1100×688 window. Version **2.0.1** added TikTok tracking numbers to packing headers. Version **2.0.2** fixes verified Lazada continuation pages and restores focus to open dialogs when returning to the app. Source remains in the existing `V2.0.0` folder.
 
