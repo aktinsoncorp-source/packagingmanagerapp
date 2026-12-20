@@ -18,7 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 
-VERSION = "2.0.6"
+VERSION = "2.0.7"
 APP_TITLE = f"Packing List Manager {VERSION}"
 _SOURCE_DIR = Path(__file__).resolve().parent
 _PACKAGED = _SOURCE_DIR.name == "Source" and _SOURCE_DIR.parent.name == "App Files"

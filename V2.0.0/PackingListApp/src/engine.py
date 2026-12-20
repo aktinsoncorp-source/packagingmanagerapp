@@ -23,7 +23,7 @@ from documents import build_document, verify_word
 from lazada_history import (legacy_key, output_key, output_keys, upgrade_tracking_links,
                             unresolved_keys, prior_orders, source_keys, key_label)
 
-VERSION = '2.0.6'
+VERSION = '2.0.7'
 INTERNAL = '.PackingData'
 HISTORY = INTERNAL + '/Processing_History.json'
 LOG = INTERNAL + '/Processed_Files.txt'

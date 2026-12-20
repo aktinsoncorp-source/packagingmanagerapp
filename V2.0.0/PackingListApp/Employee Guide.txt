@@ -1,7 +1,7 @@
-PACKING LIST MANAGER 2.0.6
+PACKING LIST MANAGER 2.0.7
 
 INSTALL
-Double-click Packing List Manager Setup 2.0.6.exe and follow the setup screens.
+Double-click Packing List Manager Setup 2.0.7.exe and follow the setup screens.
 Setup installs in C:\Program Files\Packing List Manager and requests administrator
 permission. Run setup again to reinstall/update; close the app first. Daily use
 does not need administrator permission. No separate Python installation is needed.

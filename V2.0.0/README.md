@@ -1,6 +1,6 @@
-# Packing List Manager 2.0.6
+# Packing List Manager 2.0.7
 
-This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.6.exe** for Windows shortcuts and an uninstaller, or extract the entire portable ZIP and open **Packing List Manager.exe**.
+This V2 release includes editable Python source. Run **Packing List Manager Setup 2.0.7.exe** for Windows shortcuts and an uninstaller. For portable use, keep all files from the release application folder together and open **Packing List Manager.exe** there.
 
 For the source preview, double-click **Start Packing List Manager.cmd**. Its existing settings can point to `Test Data`, with dated copies of the reference PDFs. Packaged copies start without a preset source folder: choose your usual packing folder and date. They include the approved product definitions and SKU catalog, with no test orders, outputs or history.
 
