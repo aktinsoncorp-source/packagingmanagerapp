@@ -21,15 +21,20 @@ import uuid
 
 from PIL import Image, ImageTk
 
+from categories import CATEGORIES, suggest_category
 from product_attention import catalog_attention, row_attention_reasons, remap_attention_ids
 
 
 FIELDS = ("original_product", "original_variation", "alternative_product", "alternative_variation")
 LABELS = {"sku": "SKU", "original_product": "Ecommerce Name", "original_variation": "Ecommerce Variation",
-          "alternative_product": "Product Name", "alternative_variation": "Size"}
+          "alternative_product": "Product Name", "alternative_variation": "Size", "category": "Category"}
 BG, TEXT, MUTED, PRIMARY = "#f1f2ef", "#24292c", "#505b61", "#42484b"
 PANEL, LINE, ALT, SELECTED = "#fcfcf9", "#6b767c", "#e6e9e6", "#dce3e4"
 MISSING_EXCEL = "Error: No file has been detected\nPlease do not exit excel file before clicking import"
+
+
+def displayed_category(row):
+    return row.get("category") or suggest_category(row.get("alternative_product") or row.get("original_product", ""))
 
 
 def single_line(value: str, *, alternative: bool = False) -> str:
@@ -61,8 +66,7 @@ def size_key(value: str):
 class ProductsModel:
     """Editable snapshots; all engine metadata survives UI edits and sorting."""
 
-    def __init__(self, catalog: dict, source_issues=None):
-        self.source_issues = copy.deepcopy(source_issues or [])
+    def __init__(self, catalog: dict):
         self.product_sort, self.size_sort = "alternative_product", "alternative_variation"
         self.product_desc, self.size_desc = False, False
         self.selection_order: list[str] = []
@@ -83,9 +87,6 @@ class ProductsModel:
             if opening:
                 row["locked"] = True
             self.rows[row["id"]] = row
-        self._source_review_ids = remap_attention_ids(
-            {"rows": self.source_issues}, {"rows": list(self.rows.values())},
-            [issue["id"] for issue in self.source_issues])
         self.unlocked_ids = self.review_ids()
         for identity in self.unlocked_ids:
             self.rows[identity]["locked"] = False
@@ -94,7 +95,7 @@ class ProductsModel:
 
     def review_ids(self):
         return {identity for identity, row in self.rows.items()
-                if row_attention_reasons(row) or identity in self._source_review_ids}
+                if row_attention_reasons(row)}
 
     @property
     def dirty(self):
@@ -128,6 +129,7 @@ class ProductsModel:
             if not query:
                 return True
             values = [row.get(field, "") for field in (*FIELDS, "sku")]
+            values.append(displayed_category(row))
             for field in ("aliases", "sku_aliases", "ecommerce_sources"):
                 for source in row.get(field, []):
                     values.extend(str(value) for value in source.values())
@@ -148,7 +150,7 @@ class ProductsModel:
 
     def set_lock(self, identity, locked):
         row = self.rows[identity]
-        if locked and (row_attention_reasons(row) or identity in self._source_review_ids):
+        if locked and row_attention_reasons(row):
             raise ValueError("Products needing review stay unlocked. Define their Product Name and Size and correct any missing SKU first.")
         saved = self.saved.get(identity)
         if locked and saved and saved.get("locked"):
@@ -170,9 +172,16 @@ class ProductsModel:
             if key not in (*FIELDS, "sku"):
                 continue
             new_values[key] = single_line(value, alternative=key.startswith("alternative_"))
+        category = values.get("category", row.get("category", ""))
+        if category and category not in CATEGORIES:
+            raise ValueError("Choose a category from the list.")
         if self.saved.get(identity, {}).get("sku") and new_values.get("sku", row.get("sku")) != row.get("sku"):
             raise ValueError("An existing SKU cannot be changed here. Its ecommerce links must stay with the same product.")
         row.update(new_values)
+        if category:
+            row["category"] = category
+        else:
+            row.pop("category", None)
 
     def add(self, values):
         sku = single_line(values.get("sku", "")).strip()
@@ -361,7 +370,7 @@ class ProductsDialog(tk.Toplevel):
     def __init__(self, parent, catalog, call_engine, *, attention_only=False, source_issues=None, on_catalog_changed=None, attention_ids=None):
         super().__init__(parent)
         self.parent, self.call_engine = parent, call_engine
-        self.model = ProductsModel(catalog, source_issues)
+        self.model = ProductsModel(catalog)
         self.attention_only = attention_only
         self.attention_scope_ids = None if attention_ids is None else set(attention_ids)
         self.source_issues = copy.deepcopy(source_issues or [])
@@ -466,12 +475,14 @@ class ProductsDialog(tk.Toplevel):
         table.grid(row=3, column=0, sticky="nsew")
         table.rowconfigure(0, weight=1)
         table.columnconfigure(0, weight=1)
-        self.tree = ttk.Treeview(table, columns=("sku", "alternative_product", "alternative_variation", "details", "original_product", "original_variation"), selectmode="extended", style="Products.Treeview")
+        self.tree = ttk.Treeview(table, columns=("sku", "alternative_product", "alternative_variation", "category", "details", "original_product", "original_variation"), selectmode="extended", style="Products.Treeview")
         self.tree.heading("#0", text="", image=self.both_icons, anchor="center")
         self.tree.column("#0", width=106, minwidth=106, stretch=False, anchor="w")
         for field, width in (("sku", 310), ("alternative_product", 350), ("alternative_variation", 165), ("original_product", 440), ("original_variation", 240)):
             self.tree.heading(field, text=LABELS[field], anchor="w", command=lambda key=field: self.sort(key))
             self.tree.column(field, width=width, minwidth=140 if field.endswith("variation") else 220, stretch=True)
+        self.tree.heading("category", text="Category", anchor="w")
+        self.tree.column("category", width=200, minwidth=170, stretch=False)
         self.tree.heading("details", text="Ecommerce Details", anchor="w")
         self.tree.column("details", width=180, minwidth=180, stretch=False)
         self.tree.tag_configure("odd", background=ALT)
@@ -564,7 +575,7 @@ class ProductsDialog(tk.Toplevel):
     def _row_tag(self, identity, number, selected=False):
         if self.model.changed(identity):
             return "dirtyselected" if selected else "dirty"
-        if identity in self.attention_items:
+        if self.attention_items.get(identity, {}).get("definition_reasons"):
             return "attentionselected" if selected else "attention"
         return "selected" if selected else ("odd" if number % 2 == 0 else "")
 
@@ -604,6 +615,8 @@ class ProductsDialog(tk.Toplevel):
         if column == "#0":
             return "Lock all rows (left padlock) / unlock all rows (right padlock)" if region == "heading" else "Click this row's padlock to lock or unlock it."
         field = self._column_field(column)
+        if field == "category":
+            return "Category for the Inventory Summary. Edit the product to change its saved or suggested category."
         if region == "heading" and field in LABELS:
             return self.model.sort_help(field)
         identity = self.tree.identify_row(event.y)
@@ -632,11 +645,11 @@ class ProductsDialog(tk.Toplevel):
             return None
 
     def _display_columns(self):
-        columns = ("sku", "alternative_product", "alternative_variation", "details")
+        columns = ("sku", "alternative_product", "alternative_variation", "category", "details")
         if self.show_ecommerce.get():
             # Put the requested fields into view immediately. The inventory
             # columns remain available to the right in this expanded view.
-            columns = ("sku", "original_product", "original_variation", "alternative_product", "alternative_variation", "details")
+            columns = ("sku", "original_product", "original_variation", "alternative_product", "alternative_variation", "category", "details")
         self.tree.configure(displaycolumns=columns)
         self.tree.xview_moveto(0)
         self._fit_columns()
@@ -652,10 +665,16 @@ class ProductsDialog(tk.Toplevel):
         self.tree.column("#0", width=row_number_width, minwidth=row_number_width)
         details = max(180, heading.measure("Ecommerce Details")+20, body.measure("View details (999)")+18)
         size = max(145, heading.measure("Size ↑ Smallest")+18)
-        product_min = max(220, heading.measure("Product Name ↑ A-Z")+20)
-        space = max(220+product_min, self.tree.winfo_width()-row_number_width-details-size-5)
-        sku = max(220, min(int(space*.46), space-product_min))
-        for field, width in (("sku", sku), ("alternative_product", space-sku), ("alternative_variation", size), ("details", details)):
+        product_min = max(190, heading.measure("Product Name ↑ A-Z")+20)
+        sku_min = 145
+        category = max(180, max(body.measure(label) for label in CATEGORIES)+18)
+        space = max(sku_min+product_min, self.tree.winfo_width()-row_number_width-details-size-category-5)
+        sku = max(sku_min, min(int(space*.4), space-product_min))
+        for field, width in (("sku", sku), ("alternative_product", space-sku), ("alternative_variation", size), ("category", category), ("details", details)):
+            if field == "sku":
+                self.tree.column(field, minwidth=sku_min)
+            elif field == "alternative_product":
+                self.tree.column(field, minwidth=product_min)
             self.tree.column(field, width=int(width))
         if hasattr(self, "_update_dividers"):
             self._update_dividers()
@@ -675,26 +694,32 @@ class ProductsDialog(tk.Toplevel):
         needs_names = self.needs_names.get() if hasattr(self, "needs_names") else False
         attention = catalog_attention({"rows": list(self.model.rows.values())}, self.source_issues)
         self.attention_items = {item["id"]: item for item in attention["items"] if item["id"] in self.model.rows}
-        rows = self.model.sorted_rows(self.search_var.get(), needs_names, self.attention_items)
+        review_ids = self.model.review_ids()
+        rows = self.model.sorted_rows(self.search_var.get(), needs_names)
         if needs_names and self.attention_scope_ids is not None:
             rows = [row for row in rows if row["id"] in self.attention_scope_ids]
         scope = " for these PDFs" if self.attention_scope_ids is not None else " below"
-        self.info_var.set(f"! Define Product Name and Size{scope}. Review rows are automatically unlocked.\nGeneration stays available. Add missing seller SKUs on your ecommerce website."
-                          if needs_names else "SKU keeps your Product Name and Size linked when ecommerce text changes.\n! Amber rows need SKU, Product Name or Size. Blank fields print ecommerce text.")
+        if needs_names:
+            text = (f"! Define Product Name and Size{scope}. Review rows are automatically unlocked.\n"
+                    "A missing Seller SKU in a PDF may still appear as a Caution after you save.")
+        else:
+            text = ("SKU keeps your Product Name and Size linked when ecommerce text changes.\n"
+                    "! Amber rows need SKU, Product Name or Size. Blank fields print ecommerce text.")
+        self.info_var.set(text)
         for number, row in enumerate(rows, 1):
             identity = row["id"]
             details_count = len(self._details_for_row(row))
             product_name = row.get("alternative_product", "").strip() or "[Ecommerce] " + (row.get("original_product") or "Name not supplied")
             size = row.get("alternative_variation", "").strip() or "[Ecommerce] " + (row.get("original_variation") or "Variation not supplied")
-            values = [row.get("sku") or "! SKU missing", product_name, size,
+            values = [row.get("sku") or "! SKU missing", product_name, size, displayed_category(row),
                       f"View details ({details_count})", row.get("original_product", ""), row.get("original_variation", "")]
             changed = self.model.changed(identity)
             tag = self._row_tag(identity, number)
-            marker = (" !" if identity in self.attention_items else "") + (" *" if changed else "")
+            marker = (" !" if identity in review_ids else "") + (" *" if changed else "")
             self.tree.insert("", "end", iid=identity, text=f"  {number}{marker}", image=self.closed_icon if row.get("locked") else self.open_icon, values=values, tags=(tag,) if tag else ())
         self.tree.selection_set([identity for identity in selected if self.tree.exists(identity)])
         self.tree.yview_moveto(yview)
-        for field in LABELS:
+        for field in (key for key in LABELS if key != "category"):
             size = field.endswith("variation")
             active = field == (self.model.size_sort if size else self.model.product_sort)
             desc = self.model.size_desc if size else self.model.product_desc
@@ -704,7 +729,7 @@ class ProductsDialog(tk.Toplevel):
         if hasattr(self, "count_var"):
             locked = sum(bool(row.get("locked")) for row in self.model.rows.values())
             text = f"{len(rows):,} / {len(self.model.rows):,} products  ·  {locked:,} locked"
-            attention_count = len(self.attention_items.keys() & self.attention_scope_ids) if needs_names and self.attention_scope_ids is not None else len(self.attention_items)
+            attention_count = len(review_ids & self.attention_scope_ids) if needs_names and self.attention_scope_ids is not None else len(review_ids)
             if attention_count:
                 text += f"  ·  ! {attention_count:,} need attention"
             self.count_var.set(text)
@@ -779,7 +804,7 @@ class ProductsDialog(tk.Toplevel):
         rows = [self.model.rows[identity] for identity in self.tree.get_children() if identity in selected]
         if rows:
             self.clipboard_clear()
-            self.clipboard_append("\n".join("\t".join(str(row.get(key, "")) for key in fields) for row in rows))
+            self.clipboard_append("\n".join("\t".join(displayed_category(row) if key == "category" else str(row.get(key, "")) for key in fields) for row in rows))
             self.status_var.set(f"Copied {LABELS[field] if field else 'selected rows'} to the clipboard.")
         return "break"
 
@@ -879,7 +904,7 @@ class ProductsDialog(tk.Toplevel):
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)
         ttk.Label(frame, text="Edit product" if identity else "Add product", style="Products.Title.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
-        fields = ["sku", "alternative_product", "alternative_variation"]
+        fields = ["sku", "alternative_product", "alternative_variation", "category"]
         show_source_evidence = bool(identity and identity in self.attention_items)
         if self.show_ecommerce.get() or show_source_evidence:
             fields += ["original_product", "original_variation"]
@@ -887,6 +912,12 @@ class ProductsDialog(tk.Toplevel):
         focus = None
         for number, field in enumerate(fields, 1):
             ttk.Label(frame, text=LABELS[field], style="Products.TLabel").grid(row=number, column=0, sticky="w", padx=(0, 18), pady=7)
+            if field == "category":
+                category_box = ttk.Combobox(frame, values=("Automatic", *CATEGORIES), state="readonly",
+                                            font=("Segoe UI", 12))
+                category_box.set(row.get("category") or "Automatic")
+                category_box.grid(row=number, column=1, sticky="ew", pady=7)
+                continue
             entry = ttk.Entry(frame, width=54, font=("Segoe UI", 12))
             entry.insert(0, row.get(field, ""))
             entry.grid(row=number, column=1, sticky="ew", pady=7)
@@ -895,7 +926,7 @@ class ProductsDialog(tk.Toplevel):
             elif focus is None:
                 focus = entry
             entries[field] = entry
-        hint = "Saved SKUs keep their existing ecommerce links. Blank Product Name or Size uses the ecommerce text."
+        hint = "Automatic suggests a category from the product name. Category controls the Inventory Summary."
         if identity and not row.get("sku"):
             hint = "You may leave SKU blank and save Product Name and Size for this ecommerce listing. Add its SKU on your ecommerce website to keep future name changes linked. Blank standard fields print the ecommerce text."
             focus = entries["alternative_product"] if not row.get("alternative_product", "").strip() else entries["alternative_variation"]
@@ -909,6 +940,7 @@ class ProductsDialog(tk.Toplevel):
 
         def done():
             values = {key: entry.get() for key, entry in entries.items() if "readonly" not in entry.state()}
+            values["category"] = "" if category_box.get() == "Automatic" else category_box.get()
             try:
                 if identity:
                     self.model.edit(identity, values)
@@ -1101,6 +1133,8 @@ class ProductsDialog(tk.Toplevel):
                 self.model.load(result)
                 self._refresh()
                 self.status_var.set("Names saved. Completed products are locked; review rows stay unlocked." if lock_all else "Names saved. Explicit row unlocks are kept for Excel editing.")
+                if lock_all and any(not item["definition_reasons"] for item in self.attention_items.values()):
+                    self.status_var.set("Names saved. A Seller SKU caution can stay until you scan a fresh PDF.")
                 if self.on_catalog_changed:
                     self.on_catalog_changed(result)
                 if on_saved:

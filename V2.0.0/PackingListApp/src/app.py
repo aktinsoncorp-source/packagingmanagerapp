@@ -18,7 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
 
-VERSION = "2.0.5"
+VERSION = "2.0.9"
 APP_TITLE = f"Packing List Manager {VERSION}"
 _SOURCE_DIR = Path(__file__).resolve().parent
 _PACKAGED = _SOURCE_DIR.name == "Source" and _SOURCE_DIR.parent.name == "App Files"
@@ -438,7 +438,7 @@ class PackingApp(tk.Tk):
         self.products_button = self._button(header, "Products / Define Names", self.open_products,
                                           image=(self.nav_lock_icon, "disabled", self.nav_disabled_lock_icon), compound="left")
         self.products_button.grid(row=0, column=1, rowspan=2, padx=(12, 9))
-        self.attention_button = self._button(header, "! Review (0)", lambda: self.open_products(attention_only=True))
+        self.attention_button = self._button(header, "! Review (0)", self.show_name_attention)
         self.attention_button.configure(style="Attention.TButton")
         self.attention_button.grid(row=0, column=2, rowspan=2, padx=(0, 9))
         self.attention_button.grid_remove()
@@ -576,8 +576,8 @@ class PackingApp(tk.Tk):
         self.generate_hint = tk.StringVar()
         self.generate_hint_label = ttk.Label(generate, textvariable=self.generate_hint, style="CardMuted.TLabel", justify="left", wraplength=205)
         self.generate_hint_label.grid(row=2, column=0, sticky="w", pady=10)
-        self.sales_button = self._button(generate, "Export Item Sales", self.export_sales)
-        self.sales_button.grid(row=3, column=0, sticky="ew")
+        self.reports_button = self._button(generate, "Reports ▾", self.choose_report)
+        self.reports_button.grid(row=3, column=0, sticky="ew")
         saved = ttk.Frame(rail, style="App.TFrame")
         self.saved_panel = saved
         saved.grid(row=1, column=0, sticky="ew", pady=(15, 0))
@@ -618,12 +618,17 @@ class PackingApp(tk.Tk):
         self.files_heading.configure(padding=(12, 7 if compact else 10))
         self.generate_panel.configure(padding=8 if compact else 12)
         self.create_heading.grid_configure(pady=(0, 7 if compact else 10))
-        self.generate_button.configure(padding=(16, 10 if compact else 13))
+        self.generate_button.configure(text="Generate Packing Lists" if compact else "Generate\nPacking Lists",
+                                       padding=(10, 7) if compact else (16, 13))
+        for button in (self.reports_button, self.history_button,
+                       self.output_button, self.dispatch_button):
+            button.configure(padding=(9, 4 if compact else 9))
         self.generate_hint_label.grid_configure(pady=6 if compact else 10)
         self.saved_panel.grid_configure(pady=(12 if compact else 15, 0))
         self.saved_rule.grid_configure(pady=(0, 7 if compact else 10))
         self.saved_heading.grid_configure(pady=(0, 6 if compact else 8))
         self.history_button.grid_configure(pady=(0, 6 if compact else 8))
+        self.dispatch_button.grid_configure(pady=(4 if compact else 7, 0))
         if compact:
             self.path_label.grid_remove()
         else:
@@ -982,7 +987,6 @@ class PackingApp(tk.Tk):
         from review_queue import ReviewQueue
         dialog = ReviewQueue(self, self.date_folder, self.review_items if issues is None else issues,
                              self.reconciliation.get("counts", {}), allow_continue=allow_continue,
-                             on_products=lambda: self.open_products(attention_only=True),
                              on_review=self._focus_review_source,
                              review_paths=[row["path"] for row in self.entries])
         if allow_continue:
@@ -1118,28 +1122,68 @@ class PackingApp(tk.Tk):
 
     def export_sales(self):
         def done(result):
-            self.status_var.set(result.get("message", "Item sales exported"))
-            messagebox.showinfo("Item sales exported", result.get("message", "Export complete.") +
+            self.status_var.set(result.get("message", "Detailed Report saved"))
+            messagebox.showinfo("Detailed Report saved", result.get("message", "Export complete.") +
                                 "\n\nThis report includes every source PDF for the selected date. The Use checkboxes do not limit it.\n\nSaved to:\n" + result["path"], parent=self)
             self.open_path(result["path"])
         self.call_engine({"action": "sales_export"}, done, "Exporting item quantities for the full selected date...")
 
+    def choose_report(self):
+        menu = tk.Menu(self, tearoff=False, font=("Segoe UI", 11), background=PANEL, foreground=INK,
+                       activebackground=SELECTED, activeforeground=INK)
+        menu.add_command(label="Detailed Report (Excel)", command=self.export_sales)
+        menu.add_command(label="Inventory Summary (Excel)", command=lambda: self.export_inventory("xlsx"))
+        menu.add_command(label="Inventory Summary (A4 PDF)", command=lambda: self.export_inventory("pdf"))
+        button = self.reports_button
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def export_inventory(self, output_format):
+        def done(result):
+            self.status_var.set(result["message"])
+            self.open_path(result["path"])
+        self.call_engine({"action": "inventory_export", "output_format": output_format},
+                         done, "Preparing the Inventory Summary...")
+
     def _set_name_attention(self, report, prompt=False):
+        from product_attention import definition_attention
+
         self.name_attention = report
+        editable = definition_attention(report)
+        count = report.get("count", 0)
         for attribute in ("_attention_timer", "_attention_prompt_timer"):
             timer = getattr(self, attribute)
             if timer:
                 self.after_cancel(timer)
                 setattr(self, attribute, None)
         self._attention_bright = False
-        self.attention_button.configure(style="Attention.TButton", text=f'! Review ({report.get("count", 0)})')
-        if report.get("count"):
+        label = f'! Review ({editable["count"]})' if editable["count"] else f'Caution ({count})'
+        self.attention_button.configure(style="Attention.TButton", text=label)
+        if count:
             self.attention_button.grid()
+        else:
+            self.attention_button.grid_remove()
+        if editable["count"]:
             self._attention_timer = self.after(1000, self._pulse_attention)
             if prompt:
                 self._attention_prompt_timer = self.after(150, self._prompt_name_attention)
-        else:
-            self.attention_button.grid_remove()
+
+    def show_name_attention(self):
+        from product_attention import definition_attention
+
+        if definition_attention(self.name_attention)["count"]:
+            self.open_products(attention_only=True)
+            return
+        items = self.name_attention.get("items", [])
+        if not items:
+            return
+        files = sorted({Path(source["path"]).name for item in items for source in item.get("sources", [])
+                        if source.get("path")})
+        lines = ["One or more Seller SKUs are missing or unusable in the packing PDFs.",
+                 "Your saved Product Name and Size are ready to use. You can pack and export reports now.",
+                 "A fresh packing PDF with the Seller SKU clears this reminder after scanning."]
+        if files:
+            lines.append("Packing PDFs\n" + "\n".join(files))
+        messagebox.showinfo("Seller SKU caution", "\n\n".join(lines), parent=self)
 
     def _pulse_attention(self):
         self._attention_timer = None
@@ -1150,16 +1194,19 @@ class PackingApp(tk.Tk):
         self._attention_timer = self.after(1000, self._pulse_attention)
 
     def _prompt_name_attention(self):
+        from product_attention import definition_attention
+
         self._attention_prompt_timer = None
+        report = definition_attention(self.name_attention)
         keys = {(str(self.date_folder), item["id"], reason)
-                for item in self.name_attention.get("items", []) for reason in item["reasons"]}
+                for item in report["items"] for reason in item["reasons"]}
         if not keys - self._attention_seen:
             return
         if self.busy or self.grab_current() is not None or not self.winfo_viewable() or self.focus_displayof() is None:
             self._attention_prompt_timer = self.after(1000, self._prompt_name_attention)
             return
         self._attention_seen.update(keys)
-        NameAttentionPrompt(self, self.name_attention, lambda: self.open_products(attention_only=True))
+        NameAttentionPrompt(self, report, lambda: self.open_products(attention_only=True))
 
     def open_products(self, attention_only=False):
         def done(catalog):
@@ -1296,9 +1343,10 @@ class PackingApp(tk.Tk):
                 "Select a changed PDF and choose Review changed file to compare earlier and current orders. File details also opens the order selector for reprints.\n\n"
                 "Dispatch closeout records packed parcels, courier handoff, set-aside orders and manually reported evidence status.\n\n"
                 "Products / Define Names lets you link stable SKUs to the Product Name and Size used in your inventory. You can also inspect the Ecommerce Name and Ecommerce Variation underneath each SKU. Review rows unlock automatically; completed products require explicit unlocking.\n\n"
-                "The flashing Review button highlights products in these PDFs with missing SKUs or standard names. You can choose Later and still generate; blank standard fields use the ecommerce text. Correct missing seller SKUs on the website and refresh with updated PDFs.\n\n"
+                "Review highlights missing fields you can fix in Define Names. When a saved definition is complete, a missing Seller SKU in a PDF appears as a Caution reminder. You can keep packing and exporting reports. Scan a PDF with the Seller SKU to clear the reminder.\n\n"
                 "Completed documents shows the PDFs, orders and products recorded in each earlier document. Open Output Folder opens all generated documents together.\n\n"
-                "Export Item Sales creates an Excel quantity report for the entire selected date, regardless of the Use checkboxes. It does not mark orders processed.")
+                "Reports uses the full selected date. Detailed Report exports the Item Sales workbook with original order details and available prices. "
+                "Inventory Summary groups quantities by category and size in Excel or A4 PDF. Set a product's category in Define Names.")
         self._text_dialog("Packing List Manager help", "Your daily packing workflow", text)
 
     def close(self):

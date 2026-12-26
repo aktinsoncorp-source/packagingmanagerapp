@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from app import PackingApp, selection_counts
@@ -66,6 +67,17 @@ class UseHeadingTests(unittest.TestCase):
         self.assertEqual(self.app.checked, self.eligible)
         self.click_heading(20)
         self.assertEqual(self.app.checked, set())
+
+    def test_reports_menu_routes_detailed_and_both_inventory_formats(self):
+        with patch("app.tk.Menu.tk_popup", autospec=True) as show, patch.object(self.app, 'call_engine') as call:
+            self.app.reports_button.invoke()
+            menu = show.call_args.args[0]
+            self.assertEqual(menu.index("end"), 2)
+            for index in range(3):
+                menu.invoke(index)
+            self.assertEqual([c.args[0] for c in call.call_args_list],
+                             [dict(action='sales_export'), dict(action='inventory_export', output_format='xlsx'),
+                              dict(action='inventory_export', output_format='pdf')])
 
     def test_header_does_nothing_while_working(self):
         before = self.app.checked.copy()

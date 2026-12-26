@@ -9,6 +9,7 @@ import re
 import shutil
 import uuid
 
+from categories import CATEGORIES, suggest_category
 from extractors import Item, PackingError, clean, normalize_sku
 
 FIELDS = ('original_product', 'original_variation', 'alternative_product', 'alternative_variation')
@@ -232,6 +233,11 @@ def validate_rows(rows, allow_shared=False):
         entry = _source(row, label)
         for field in FIELDS[2:]:
             entry[field] = validate_alternative(row.get(field, ''), f'{label}: {field.replace("_", " ")}')
+        category = row.get('category', '')
+        if category:
+            if category not in CATEGORIES:
+                raise PackingError(f'{label}: choose an inventory category from Define Names.')
+            entry['category'] = category
         if not isinstance(row.get('locked', False), bool):
             raise PackingError(f'{label}: invalid row lock.')
         entry['locked'] = row.get('locked', False)
@@ -279,7 +285,8 @@ def prepare_save(rows, priority=()):
     sku_groups = {}
     for row in sorted(validated, key=lambda r: rank.get(r['id'], len(rank))):
         if not row.get('locked') and row['alternative_product'] and row['alternative_variation']:
-            groups.setdefault((row['alternative_product'], row['alternative_variation']), []).append(row)
+            groups.setdefault((row['alternative_product'], row['alternative_variation'],
+                               row.get('category') or suggest_category(row['alternative_product'])), []).append(row)
             if row.get('sku'):
                 sku_groups.setdefault((row.get('sku_scope', ''), tuple(sorted(_canonical_skus(row)))), []).append(row)
     conflicts = []
@@ -315,6 +322,11 @@ def merge_rows(rows, groups):
         key = tuple(base[f] for f in FIELDS[2:])
         if not all(key) or any(tuple(by_id[i][f] for f in FIELDS[2:]) != key for i in identifiers):
             raise PackingError('Merge only rows with matching, nonblank alternative product names AND variations.')
+        categories = {by_id[i].get('category') or suggest_category(key[0]) for i in identifiers}
+        if len(categories) != 1:
+            raise PackingError('Choose the same inventory category for the definitions before merging them.')
+        if any(by_id[i].get('category') for i in identifiers):
+            base['category'] = next(iter(categories))
         pairs = [source for identifier in identifiers for source in source_pairs(by_id[identifier])]
         base['aliases'] = pairs[1:]
         for identifier in identifiers[1:]:
@@ -432,10 +444,9 @@ def save_catalog(path, rows, revision, merge_groups=(), lock_all=False, unlocked
             for row in validated:
                 row['locked'] = True
         if review_source_issues is not None:
-            from product_attention import catalog_attention
-            review_ids = {item['id'] for item in catalog_attention({'rows': validated}, review_source_issues)['items']}
+            from product_attention import row_attention_reasons
             for row in validated:
-                if row['id'] in review_ids:
+                if row_attention_reasons(row):
                     row['locked'] = False
         if current['rows'] != validated:
             current = {'schema': 3 if any(r.get('sku') for r in validated) else current['schema'], 'revision': revision + 1, 'rows': validated}
@@ -565,7 +576,7 @@ def encounter(path, batches, registry=None):
                         # Retire only unfinished, unlocked spacing duplicates. Keep
                         # their original pairs linked to the existing finished row.
                         for duplicate in list(matches):
-                            if duplicate is row or duplicate.get('locked') or duplicate['alternative_product'] or duplicate['alternative_variation']:
+                            if duplicate is row or duplicate.get('locked') or duplicate.get('category') or duplicate['alternative_product'] or duplicate['alternative_variation']:
                                 continue
                             if any(lookup_key(s['original_product'], s['original_variation'], batch.platform) != key for s in source_pairs(duplicate)):
                                 continue
@@ -605,8 +616,11 @@ def encounter(path, batches, registry=None):
         return current
 
 
-def apply_names(batches, catalog, registry=None):
-    def display(item, platform, mapping):
+def name_resolver(catalog, platform, registry=None, *, inventory=False):
+    """Resolve the saved definition once per item with platform-scoped SKU evidence."""
+    mapping = definition_mapping(catalog['rows'], platform)
+
+    def resolve(item):
         identity, canonical = _identity(platform, item, registry)
         matches = _sku_matches(catalog['rows'], identity, platform, canonical)
         row = _unique_sku_definition(matches, identity.get('sku'))
@@ -615,12 +629,28 @@ def apply_names(batches, catalog, registry=None):
             if identity:
                 legacy = [r for r in legacy if not r.get('sku')]
             row = matched_definition(legacy, item.product, item.variation)
-        product, variation = definition_pair(item.product, item.variation, platform)
-        # The PDF item/fingerprint stays untouched. Only the printed copy changes.
-        return replace(item, product=(row.get('alternative_product') or product).rstrip(' ').upper(),
-                       variation=(row.get('alternative_variation') or variation).rstrip(' ').upper())
-    return [replace(b, orders=[replace(o, items=[display(i, b.platform, mapping) for i in o.items]) for o in b.orders])
-            for b in batches for mapping in [definition_mapping(catalog['rows'], b.platform)]]
+        if inventory and matches:
+            categories = {match['category'] for match in matches if match.get('category')}
+            if len(categories) > 1:
+                raise PackingError(f"SKU {identity['sku']} has conflicting inventory categories. Review them in Define Names.")
+            if categories:
+                row = dict(row, category=categories.pop())
+        return row
+
+    return resolve
+
+
+def apply_definition(item, row, platform):
+    product, variation = definition_pair(item.product, item.variation, platform)
+    # The PDF item/fingerprint stays untouched. Only the printed copy changes.
+    return replace(item, product=(row.get('alternative_product') or product).rstrip(' ').upper(),
+                   variation=(row.get('alternative_variation') or variation).rstrip(' ').upper())
+
+
+def apply_names(batches, catalog, registry=None):
+    return [replace(b, orders=[replace(o, items=[apply_definition(i, resolve(i), b.platform)
+                                                for i in o.items]) for o in b.orders])
+            for b in batches for resolve in [name_resolver(catalog, b.platform, registry)]]
 
 
 def _split_identity(row, groups):

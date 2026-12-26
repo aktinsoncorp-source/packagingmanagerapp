@@ -173,6 +173,26 @@ class ProductsTkTests(unittest.TestCase):
         self.dialog._destroy()
         self.root.destroy()
 
+    def test_category_dropdown_requires_unlock_and_saves_selection(self):
+        from categories import SCENT
+
+        self.dialog.tree.selection_set("rose")
+        self.dialog.edit_selected()
+        self.assertFalse(self.dialog.model.rows["rose"].get("category"))
+        self.dialog.set_edit_locked(False)
+        self.dialog.set_row_locked("rose", False)
+        self.dialog.edit_selected()
+        editor, = [child for child in self.dialog.winfo_children() if isinstance(child, tk.Toplevel)]
+        frame, = editor.winfo_children()
+        combo, = [child for child in frame.winfo_children() if isinstance(child, ttk.Combobox)]
+        self.assertEqual(combo.get(), "Automatic")
+        combo.set(SCENT)
+        actions = next(child for child in frame.winfo_children() if isinstance(child, ttk.Frame))
+        next(child for child in actions.winfo_children() if child.cget("text") == "Apply change").invoke()
+        self.dialog.save_names()
+        self.assertEqual(self.dialog.model.rows["rose"]["category"], SCENT)
+        self.assertTrue(self.dialog.model.rows["rose"]["locked"])
+
     def test_review_auto_unlock_search_and_completed_row_lock_workflow(self):
         self.assertFalse(self.dialog.edit_locked)
         self.assertNotIn("disabled", self.dialog.save_button.state())
@@ -180,7 +200,7 @@ class ProductsTkTests(unittest.TestCase):
         self.assertFalse(self.dialog.set_all_locks(True))
         self.assertTrue(self.dialog.model.rows["rose"]["locked"])
         self.assertFalse(self.dialog.model.rows["partial"]["locked"])
-        self.assertEqual(tuple(self.dialog.tree.cget("displaycolumns")), ("sku", "alternative_product", "alternative_variation", "details"))
+        self.assertEqual(tuple(self.dialog.tree.cget("displaycolumns")), ("sku", "alternative_product", "alternative_variation", "category", "details"))
         self.dialog.search_var.set("earlier rose")
         self.root.update()
         self.assertEqual(len(self.dialog.tree.get_children()), 2)
@@ -251,7 +271,7 @@ class ProductsTkTests(unittest.TestCase):
         self.assertIn("dirtyselected", self.dialog.tree.item("partial", "tags"))
         self.assertIn("! *", self.dialog.tree.item("partial", "text"))
 
-    def test_attention_only_includes_missing_pdf_sku_for_a_complete_saved_definition(self):
+    def test_pdf_only_caution_keeps_the_saved_definition_locked_and_viewable(self):
         call = self.dialog.call_engine
         self.dialog._destroy()
         issue = {"id": "rose", "reasons": ["missing_sku"], "sources": [
@@ -259,18 +279,18 @@ class ProductsTkTests(unittest.TestCase):
         self.dialog = ProductsDialog(self.root, {"rows": [product(), product("complete-other")]}, call,
                                      attention_only=True, source_issues=[issue])
         self.root.update()
-        self.assertEqual(self.dialog.tree.get_children(), ("rose",))
-        self.assertFalse(self.dialog.edit_locked)
-        self.assertFalse(self.dialog.model.rows["rose"]["locked"])
+        self.assertEqual(self.dialog.tree.get_children(), ())
+        self.assertTrue(self.dialog.edit_locked)
+        self.assertTrue(self.dialog.model.rows["rose"]["locked"])
         self.assertTrue(self.dialog.model.rows["complete-other"]["locked"])
         self.assertIn("SKU missing in PDF", self.dialog._attention_text("rose"))
         self.assertIn(("SHOPEE PDF", "Missing in PDF", "New ecommerce title", "100 ml"), self.dialog._details_for_row(self.dialog.model.rows["rose"]))
-        self.assertIn("Generation stays available", self.dialog.info_var.get())
+        self.assertIn("Caution", self.dialog.info_var.get())
         self.dialog.needs_names.set(False)
         self.dialog._refresh_rows()
         self.root.update()
         self.assertEqual(len(self.dialog.tree.get_children()), 2)
-        self.assertIn("attentionselected", self.dialog.tree.item("rose", "tags"))
+        self.assertFalse(any(tag.startswith("attention") for tag in self.dialog.tree.item("rose", "tags")))
 
     def test_current_pdf_attention_scope_hides_unrelated_catalog_deficiencies(self):
         call = self.dialog.call_engine
@@ -299,10 +319,10 @@ class ProductsTkTests(unittest.TestCase):
         self.root.update()
         edit = next(widget for widget in self.dialog.winfo_children() if isinstance(widget, tk.Toplevel))
         frame = next(widget for widget in edit.winfo_children() if isinstance(widget, ttk.Frame))
-        entries = {int(widget.grid_info()["row"]): widget for widget in frame.winfo_children() if isinstance(widget, ttk.Entry)}
+        entries = {int(widget.grid_info()["row"]): widget for widget in frame.winfo_children() if type(widget) is ttk.Entry}
         self.assertEqual(entries[1].get(), "")
-        self.assertEqual(entries[4].get(), "G. ROSE PERFUME")
-        self.assertIn("readonly", entries[4].state())
+        self.assertEqual(entries[5].get(), "G. ROSE PERFUME")
+        self.assertIn("readonly", entries[5].state())
         entries[2].insert(0, "standard rose")
         entries[3].insert(0, "100 ml")
         actions = next(widget for widget in frame.winfo_children() if isinstance(widget, ttk.Frame))
@@ -345,7 +365,7 @@ class ProductsTkTests(unittest.TestCase):
         self.dialog.tree.focus_force()
         self.dialog.tree.event_generate("<Control-c>")
         self.root.update()
-        append.assert_called_with("PERF-G-ROSE-W-100ML\tGOLDEA ROSE\t100ML")
+        append.assert_called_with("PERF-G-ROSE-W-100ML\tGOLDEA ROSE\t100ML\tUNCATEGORIZED")
         self.dialog.show_ecommerce.set(True)
         self.dialog._display_columns()
         self.dialog.copy_selected("original_product")

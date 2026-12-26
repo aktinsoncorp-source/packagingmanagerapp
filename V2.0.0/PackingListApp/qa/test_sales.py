@@ -122,6 +122,112 @@ class SalesTests(unittest.TestCase):
         with self.assertRaisesRegex(PackingError, 'Conflicting'):
             self.export()
 
+    def test_inventory_grid_by_category_full_day_and_no_history(self):
+        items = [Item('Talc Powder', '250 GRAMS', 3), Item('Talc Powder', '25kg', 4),
+                 Item('Mineral Oil', '1 litre', 2), Item('Soap DIY kit', '1 KIT (25 LIT YIELD)', 7),
+                 Item('Pine E.O. (dropper)', '30ml', 1), Item('Lemon scent', '1 lit', 5),
+                 Item('Blue colorant liquid', '500 ml', 3), Item('X (M) P.O.', '60 ML', 2),
+                 Item('Y (W) P.O.', '250 ML', 1), Item('=2+2', '', 2)]
+        for platform in ['SPX', 'FLASH']:
+            self.source(platform+'.pdf', platform, [Order(platform, 'A', items)])
+        self.source('split.pdf', 'LAZADA', [Order('LAZADA', 'B', [Item('Talc Powder', '250 G', q)], tracking_id=t)
+                                             for t, q in [('one', 1), ('two', 2)]])
+        request = dict(action='inventory_export', folder=str(self.folder), catalog_path=str(self.catalog))
+        result = engine.handle(request)
+        self.assertEqual(result['quantity'], 33)
+        self.assertEqual(result['filename'], '2026-10-03_Inventory_List_Online_1.xlsx')
+        book = load_workbook(result['path'])
+        try:
+            sheet = book['Inventory List']
+            rows = list(sheet.values)
+            self.assertEqual(rows[0], ('INVENTORY LIST: ONLINE', None, None, None, 'DATE:', '10032026'))
+            self.assertEqual(rows[1], ('CHEMICALS', '100 ML / G', '250 ML / G', '1 KG / L', '2 KG', 'SACK (25KG)'))
+            self.assertIn(('TALC POWDER', None, 6, None, None, 4), rows)
+            self.assertIn(('MINERAL OIL', None, None, 2, None, None), rows)
+            self.assertIn(('SOAP DIY KIT', None, None, 7, None, None), rows)
+            self.assertEqual([row[0].value for row in sheet if row[0].fill.fgColor.rgb.endswith('FFFF00')],
+                             ['CHEMICALS', 'HOUSEHOLD SCENT', 'LIQUID COLORANT', 'DIY KITS', 'ESSENTIAL OIL',
+                              'FRAGRANCE OIL MALE', 'FRAGRANCE OIL FEMALE', 'UNCATEGORIZED', 'TOTAL'])
+            self.assertEqual(sheet['A' + str(len(rows)-1)].data_type, 's')
+            self.assertEqual(rows[-1], ('TOTAL', 33, None, None, None, None))
+            self.assertEqual(sheet.page_setup.paperSize, int(sheet.PAPERSIZE_A4))
+        finally:
+            book.close()
+        self.assertTrue(engine.handle(request)['filename'].endswith('_2.xlsx'))
+        self.assertEqual(engine.handle(dict(request, output_format='pdf'))['quantity'], 33)
+        with self.assertRaisesRegex(PackingError, 'Excel or PDF'):
+            engine.handle(dict(request, output_format='docx'))
+        self.assertFalse((self.folder / '000 Output' / engine.HISTORY).exists())
+
+    def test_inventory_preserves_distinct_units_and_overflow_sizes(self):
+        import inventory
+        sizes = ['1 KG', '1 LIT', '3 LIT', '1 GAL', '3.5 L', '500 G', '100 ML', '100 G', '50 KG']
+        totals = {('CHEMICALS', 'SAMPLE', size): i for i, size in enumerate(sizes, 1)}
+        totals['UNCATEGORIZED', 'NO STOCK MOVEMENT', '1 L'] = 0
+        sections = inventory.inventory_sections(totals, 45)
+        self.assertGreater(len(sections), 1)
+        self.assertNotIn('NO STOCK MOVEMENT', {row[0] for section in sections for row in section})
+        cells = {label: count for header, product, *_ in sections
+                 for label, count in zip(header[1:], product[1:]) if count}
+        self.assertEqual(cells, {'1 KG': 1, '1 L': 2, '3 L': 3, '1 GAL': 4, '3.5 L': 5,
+                                 '500 G': 6, '100 ML': 7, '100 G': 8, '50 KG': 9})
+        with self.assertRaisesRegex(PackingError, 'reconcile'):
+            inventory.inventory_sections(totals, 46)
+
+    def test_inventory_uses_saved_category_for_the_linked_sku_only(self):
+        from names import export_excel, import_excel, save_catalog
+
+        code = 'SLES-70-1KG'
+        self.catalog.with_name('SkuCatalog.json').write_text(json.dumps({
+            'schema': 1, 'records': [{'sku': code, 'original_product': 'Shopee SLES',
+                                      'original_variation': '1 KG', 'sku_aliases': [
+                                          {'platform': platform, 'sku': code} for platform in ('SHOPEE', 'TIKTOK')
+                                      ]}]
+        }), encoding='utf8')
+        saved = save_catalog(self.catalog, [
+            dict(sku=code, sku_scope='CATALOG', original_product='Shopee SLES',
+                 original_variation='1 KG', alternative_product='SLES', alternative_variation='1 KG',
+                 category='HOUSEHOLD SCENT', locked=True),
+            dict(original_product='Out of season', category='DIY KITS'),
+        ], 0)
+        excel = self.catalog.with_suffix('.xlsx')
+        export_excel(excel, saved)
+        imported = import_excel(excel, saved['rows'])['rows']
+        self.assertEqual({r['category'] for r in imported}, {'HOUSEHOLD SCENT', 'DIY KITS'})
+        self.source('SPX.pdf', 'SPX', [Order('SPX', 'A', [Item('Shopee SLES', '1 KG', 48, seller_sku=code)])])
+        self.source('TikTok.pdf', 'TIKTOK', [
+            Order('TIKTOK', 'B', [Item('TikTok SLES', 'Default', 30, seller_sku=code)])
+        ])
+        request = dict(action='inventory_export', folder=str(self.folder), catalog_path=str(self.catalog))
+        report = self.read(engine.handle(request), 'Inventory List')
+        self.assertEqual([r[0] for r in report[1:]], ['HOUSEHOLD SCENT', 'SLES', 'TOTAL'])
+        self.assertEqual(report[2][4], 78)
+        self.assertEqual(self.read(self.export())[1][1:4], ('SLES', '1 KG', 78))
+
+    def test_inventory_pdf_repeats_category_and_verifies_every_cell(self):
+        import pdfplumber
+        import inventory
+        items = [Item(f'SLES & More <{n:03}>', '1 KG', n + 1) for n in range(115)]
+        self.source('SPX.pdf', 'SPX', [Order('SPX', 'A', items)])
+        request = dict(action='inventory_export', folder=str(self.folder), catalog_path=str(self.catalog),
+                       output_format='pdf')
+        result = engine.handle(request)
+        self.assertEqual(result['filename'], '2026-10-03_Inventory_List_Online_1.pdf')
+        with pdfplumber.open(result['path']) as report:
+            self.assertGreater(len(report.pages), 2)
+            rows = []
+            for page in report.pages:
+                header, *products = page.extract_table()
+                self.assertEqual(header[0], 'CHEMICALS')
+                self.assertIn('10032026', page.extract_text())
+                rows.extend(products)
+        self.assertEqual(rows[-1][:2], ['TOTAL', '6,670'])
+        self.assertEqual([(r[0], int(r[3])) for r in rows[:-1]], [(i.product.upper(), i.pieces) for i in items])
+        with patch.object(inventory, '_verify_inventory_pdf', side_effect=PackingError('Bad print')):
+            with self.assertRaisesRegex(PackingError, 'Bad print'):
+                engine.handle(request)
+        self.assertEqual(len(list((self.folder / '000 Output').glob('*.pdf'))), 1)
+
     def test_empty_date_makes_no_workbook(self):
         with self.assertRaisesRegex(PackingError, 'No readable'):
             self.export()
